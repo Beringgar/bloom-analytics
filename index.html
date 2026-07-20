@@ -1,0 +1,1081 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BLOOM — аналитика Telegram-канала</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/hammer.js/2.0.8/hammer.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chartjs-plugin-zoom/2.0.1/chartjs-plugin-zoom.min.js"></script>
+<style>
+:root{
+  --bg:#0a0a0f; --panel:#13131d; --panel2:#1a1a28; --line:#26263a;
+  --txt:#e8e8f0; --mut:#8b8ba7; --pink:#ff2d78; --cyan:#22d3ee; --pur:#a78bfa; --gray:#64748b; --grn:#34d399; --amb:#fbbf24;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--txt);font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;line-height:1.5;padding:28px 20px 80px}
+.wrap{max-width:1240px;margin:0 auto}
+.head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:26px}
+.head h1{font-size:30px;font-weight:800;letter-spacing:-.5px;background:linear-gradient(90deg,var(--pink),var(--pur),var(--cyan));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.head .sub{color:var(--mut);font-size:14px}
+.head .sub b{color:var(--txt)}
+.tabbar{display:flex;gap:4px;margin-bottom:26px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.tabbtn{background:none;border:none;color:var(--mut);font-size:15px;font-weight:700;padding:11px 18px;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;transition:.15s}
+.tabbtn:hover{color:var(--txt)}
+.tabbtn.active{color:var(--txt);border-bottom-color:var(--pink)}
+.tabbtn .soon{font-size:10px;color:var(--mut);background:var(--panel2);padding:1px 6px;border-radius:10px;margin-left:5px;vertical-align:middle;font-weight:600}
+.tabpanel{display:none}
+.tabpanel.active{display:block}
+.pos{color:var(--grn)} .neg{color:var(--pink)}
+section{margin-bottom:34px}
+h2{font-size:15px;text-transform:uppercase;letter-spacing:1.5px;color:var(--mut);margin-bottom:14px;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.kpi .v{font-size:26px;font-weight:800;letter-spacing:-.5px}
+.kpi .l{font-size:12px;color:var(--mut);margin-top:3px}
+.kpi .d{font-size:11px;margin-top:6px}
+.up{color:var(--grn)} .down{color:var(--pink)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.chartbox{position:relative;height:340px}
+.chartbox.tall{height:380px}
+@media(max-width:820px){.grid2{grid-template-columns:1fr}}
+.legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:var(--mut)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.toggle{display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.tg{background:var(--panel2);color:var(--mut);border:1px solid var(--line);border-radius:20px;padding:5px 14px;font-size:12.5px;font-weight:600;cursor:pointer;transition:.15s}
+.tg:hover{color:var(--txt)}
+.tg.active{background:var(--pink);color:#fff;border-color:var(--pink)}
+.legend span.clk{cursor:default}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line)}
+th{color:var(--mut);font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.5px}
+td a{color:var(--cyan);text-decoration:none}
+td a:hover{text-decoration:underline}
+.tag{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600}
+.t-photo{background:rgba(255,45,120,.15);color:var(--pink)}
+.t-video{background:rgba(34,211,238,.15);color:var(--cyan)}
+.t-text{background:rgba(167,139,250,.15);color:var(--pur)}
+.t-repost{background:rgba(100,116,139,.2);color:#94a3b8}
+.t-org{background:rgba(255,45,120,.15);color:var(--pink)}
+.t-media{background:rgba(34,211,238,.15);color:var(--cyan)}
+.t-artist{background:rgba(167,139,250,.15);color:var(--pur)}
+.num{font-variant-numeric:tabular-nums;font-weight:600}
+/* heatmap */
+.heat{display:grid;grid-template-columns:44px repeat(24,1fr);gap:2px}
+.heat .hc{aspect-ratio:1;border-radius:3px;background:var(--panel2)}
+.heat .lbl{font-size:10px;color:var(--mut);display:flex;align-items:center;justify-content:flex-end;padding-right:6px}
+.heat .hh{font-size:9px;color:var(--mut);text-align:center}
+.heat .hc{transition:transform .08s,box-shadow .08s;cursor:default}
+.heat .hc.hl{box-shadow:inset 0 0 0 1px rgba(255,255,255,.55)}
+.heat .hc.cur{transform:scale(1.18);box-shadow:0 0 0 2px #fff;z-index:3}
+.heatTip{position:absolute;pointer-events:none;background:#000;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:12px;color:var(--txt);opacity:0;transition:opacity .1s;z-index:9;white-space:nowrap}
+.heatTip b{color:var(--pink)}
+.heatTip .s{color:var(--mut);font-size:11px}
+.heatgrad{height:9px;width:80px;border-radius:5px;display:inline-block;vertical-align:middle;margin:0 6px}
+.rec{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--pink);border-radius:10px;padding:15px 18px;margin-bottom:12px}
+.rec h3{font-size:15px;margin-bottom:5px}
+.rec p{font-size:13.5px;color:#c8c8dc}
+.rec.g{border-left-color:var(--grn)} .rec.c{border-left-color:var(--cyan)} .rec.a{border-left-color:var(--amb)} .rec.p{border-left-color:var(--pur)}
+.gloss{display:grid;grid-template-columns:1fr 1fr;gap:9px 22px}
+.gloss span{display:flex;align-items:baseline;gap:8px;font-size:13px;color:#c8c8dc}
+.gloss .dot{flex:none;position:relative;top:2px}
+.gloss b{color:var(--txt)}
+@media(max-width:820px){.gloss{grid-template-columns:1fr}}
+.note{font-size:12px;color:var(--mut);margin-top:10px}
+.insight{background:linear-gradient(135deg,rgba(255,45,120,.08),rgba(34,211,238,.06));border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:14px;font-size:14px}
+.insight b{color:var(--pink)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="head">
+    <h1>BLOOM</h1>
+    <div class="sub">Аналитика Telegram-канала <b>@bloomparty</b> · <b>710</b> подписчиков · период <b>апр 2024 — июл 2026</b> · <b>498</b> постов · данные из веб-превью Telegram</div>
+  </div>
+
+  <div class="tabbar">
+    <button class="tabbtn active" data-tab="tg">Telegram-канал</button>
+    <button class="tabbtn" data-tab="parties">Вечеринки</button>
+    <button class="tabbtn" data-tab="ig">Instagram</button>
+  </div>
+
+  <div id="tab-tg" class="tabpanel active">
+
+  <!-- KPI -->
+  <section>
+    <h2>Ключевые показатели</h2>
+    <div class="kpis">
+      <div class="kpi"><div class="v">498</div><div class="l">публикаций всего</div><div class="d" style="color:var(--mut)">≈ 1 пост / 1.7 дня</div></div>
+      <div class="kpi"><div class="v">296</div><div class="l">медиана просмотров</div><div class="d" style="color:var(--mut)">≈ 42% от подписчиков</div></div>
+      <div class="kpi"><div class="v">784</div><div class="l">средние просмотры</div><div class="d up">перекос вправо (события)</div></div>
+      <div class="kpi"><div class="v">18 900</div><div class="l">максимум просмотров</div><div class="d" style="color:var(--mut)">анонс Dark Bloom, 13.08.25</div></div>
+      <div class="kpi"><div class="v">2.25%</div><div class="l">средний ER (реакции/просмотры)</div><div class="d" style="color:var(--mut)">3 754 реакций всего</div></div>
+      <div class="kpi"><div class="v">26×</div><div class="l">пиковый охват / подписчики</div><div class="d up">за счёт репостов партнёров</div></div>
+    </div>
+    <div class="note">Медианный пост читают ~300 человек (≈42% базы), но анонсы событий разлетаются по промо-сети Москвы и набирают 10 000–19 000 — в 15–26 раз больше числа подписчиков. Канал работает как усилитель охвата на коллаборациях, а не как база лояльной аудитории.</div>
+  </section>
+
+  <!-- Рост / динамика -->
+  <section>
+    <h2>Динамика: объём постинга vs средний охват</h2>
+    <div class="card">
+      <div class="toggle">
+        <button id="zResetG" class="tg" title="Сбросить масштаб">⤢ сбросить масштаб</button>
+        <span style="flex:1"></span>
+        <span style="color:var(--mut);font-size:12px">колесо — плавный зум · Shift+рамка — точный зум · тянуть — сдвиг</span>
+      </div>
+      <div class="chartbox tall"><canvas id="cGrowth"></canvas></div>
+      <div class="note">Столбцы — число постов в месяц, линия — средние просмотры на пост. Виден ключевой разрыв: с ноября 2025 частота постинга выросла до 28–41 в месяц, но средний охват на пост при этом падает — к маю–июлю 2026 до 150–200 просмотров. Больше постов ≠ больше охвата.</div>
+    </div>
+  </section>
+
+  <!-- Scatter всех постов -->
+  <section>
+    <h2>Каждый пост: просмотры во времени (лог. шкала)</h2>
+    <div class="card">
+      <div class="toggle">
+        <span style="color:var(--mut);font-size:12px;margin-right:2px">Раскраска точек:</span>
+        <button id="mFormat" class="tg active">по формату</button>
+        <button id="mTopic" class="tg">по теме</button>
+        <button id="zReset" class="tg" title="Сбросить масштаб">⤢ сбросить масштаб</button>
+        <span style="flex:1"></span>
+        <span style="color:var(--mut);font-size:12px">колесо — плавный зум · Shift+рамка — точный зум · тянуть — сдвиг · клик — открыть</span>
+      </div>
+      <div class="chartbox tall"><canvas id="cScatter"></canvas></div>
+      <div id="scLegend" class="legend"></div>
+      <div class="note">Верхняя «полка» ярких точек — фото-анонсы событий (2 000–19 000). Основная масса контента живёт в диапазоне 150–500 просмотров. Переключите на «по теме» — и станет видно, какие темы вытягивают охват. Наведение на любую точку показывает дату, формат, тему и начало текста поста.</div>
+    </div>
+  </section>
+
+  <!-- Темы публикаций -->
+  <section>
+    <h2>Темы публикаций: объём и охват</h2>
+    <div class="grid2">
+      <div class="card">
+        <div class="chartbox"><canvas id="cTopicShare"></canvas></div>
+        <div class="note">Сколько постов в каждой теме (авто-классификация по ключевым словам).</div>
+      </div>
+      <div class="card">
+        <div class="chartbox"><canvas id="cTopicViews"></canvas></div>
+        <div class="note">Средние просмотры по теме — какие темы реально приносят охват.</div>
+      </div>
+    </div>
+    <div class="insight" style="margin-top:16px">
+      <b>Разбивка по темам:</b> анонсы событий и коллаборации-репосты дают основной охват, тогда как самая массовая по количеству тема — «лайв/афтер» (короткие видео с вечеринок без подписи) и представления диджеев — набирают немного. Розыгрыши и билетные посты малочисленны, но точечно бьют по охвату. Наведите на точки графика выше в режиме «по теме», чтобы увидеть конкретные посты.
+    </div>
+    <div class="card" style="margin-top:16px">
+      <div style="font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;margin-bottom:14px;font-weight:700">Что означают темы</div>
+      <div class="gloss">
+        <span><i class="dot" style="background:#ff2d78"></i><span><b>Анонс события</b> — афиша вечеринки: дата, площадка, повод, общий лайн-ап.</span></span>
+        <span><i class="dot" style="background:#22d3ee"></i><span><b>Лайн-ап / диджеи</b> — представление артистов и резидентов, интервью, их сеты.</span></span>
+        <span><i class="dot" style="background:#fbbf24"></i><span><b>Билеты / вход</b> — продажи и пресейл, условия входа, повышение цены.</span></span>
+        <span><i class="dot" style="background:#34d399"></i><span><b>Розыгрыш / конкурс</b> — розыгрыши билетов, конкурсы для гостей и артистов.</span></span>
+        <span><i class="dot" style="background:#a78bfa"></i><span><b>Лайв / афтер</b> — короткие видео с вечеринки, «мы начали», фото- и видеоотчёты.</span></span>
+        <span><i class="dot" style="background:#f472b6"></i><span><b>Репост партнёра</b> — пересланные посты друзей-промо и коллабораций.</span></span>
+        <span><i class="dot" style="background:#f97316"></i><span><b>Оргинфо</b> — тайминг вечера, информация о входе, поиск диджеев, художников и AV.</span></span>
+        <span><i class="dot" style="background:#94a3b8"></i><span><b>Музыка / прочее</b> — миксы и сеты для прослушивания, поздравления, посты без подписи.</span></span>
+      </div>
+      <div class="note">Темы размечены автоматически по ключевым словам в тексте поста — возможны единичные неточности.</div>
+    </div>
+  </section>
+
+  <!-- Контент типы -->
+  <section>
+    <h2>Эффективность форматов контента</h2>
+    <div class="grid2">
+      <div class="card">
+        <div class="chartbox"><canvas id="cTypeViews"></canvas></div>
+        <div class="note">Средние просмотры по типу поста. Фото — безоговорочный лидер охвата.</div>
+      </div>
+      <div class="card">
+        <div class="chartbox"><canvas id="cTypeShare"></canvas></div>
+        <div class="note">Доля постов по типам. Видео и текст доминируют по количеству, но не по охвату.</div>
+      </div>
+    </div>
+    <div class="insight" style="margin-top:16px">
+      <b>Ключевой инсайт по форматам:</b> фото-пост в среднем набирает <b>2 136</b> просмотров и <b>10.6</b> реакции — это в 4 раза больше видео (526), в 6 раз больше текста (338) и в 9 раз больше репоста (227). При этом фото составляют лишь 22% публикаций. Смещение контент-плана в сторону качественных фото-анонсов — самый дешёвый рычаг роста охвата.
+    </div>
+  </section>
+
+  <!-- Вовлечённость -->
+  <section>
+    <h2>Вовлечённость: реакции и ER по месяцам</h2>
+    <div class="card">
+      <div class="chartbox"><canvas id="cER"></canvas></div>
+      <div class="note">ER (реакции ÷ просмотры) обратно коррелирует с охватом: в месяцы вирусных анонсов ER падает (много «холодных» просмотров извне), а в спокойные месяцы с камерным охватом ER выше — «свои» реагируют активнее. Среднее число реакций на пост держится 6–13.</div>
+    </div>
+  </section>
+
+  <!-- Тепловая карта -->
+  <section>
+    <h2>Когда выходят посты (день недели × час, МСК)</h2>
+    <div class="card">
+      <div class="toggle">
+        <span style="color:var(--mut);font-size:12px;margin-right:2px">Цвет ячейки:</span>
+        <button id="hFreq" class="tg active">частота</button>
+        <button id="hViews" class="tg">средний охват</button>
+        <span style="flex:1"></span>
+        <span id="hLegend" style="font-size:11px;color:var(--mut);display:inline-flex;align-items:center"></span>
+      </div>
+      <div id="heatWrap" style="position:relative">
+        <div id="heat" class="heat"></div>
+        <div id="heatTip" class="heatTip"></div>
+      </div>
+      <div class="note">Наведите на ячейку — день, час, число постов и средний охват в этом слоте. Переключатель меняет заливку: «частота» (сколько постов) или «средний охват» (сколько просмотров такие посты собирают). Будни — окно 12:00–21:00; пятница–суббота дают всплеск в 00:00–03:00 (живое покрытие вечеринок), а лучший охват стабильно приносят посты 15:00–20:00.</div>
+    </div>
+  </section>
+
+  <!-- Топ посты -->
+  <section>
+    <h2>Топ-12 постов по охвату</h2>
+    <div class="card" style="overflow-x:auto">
+      <table>
+        <thead><tr><th>#</th><th>Дата</th><th>Тип</th><th class="num">Просмотры</th><th class="num">Реакции</th><th>О чём</th></tr></thead>
+        <tbody id="topBody"></tbody>
+      </table>
+      <div class="note">Все 12 лидеров — анонсы вечеринок и коллабораций, 11 из 12 — фото. Реакции и просмотры кликабельны: ведут в Telegram.</div>
+    </div>
+  </section>
+
+  <!-- Сеть репостов -->
+  <section>
+    <h2>Сеть репостов: кто освещает BLOOM</h2>
+    <div class="kpis" style="margin-bottom:16px">
+      <div class="kpi"><div class="v">61</div><div class="l">репостов в ленте канала</div></div>
+      <div class="kpi"><div class="v">21</div><div class="l">канал-источник</div></div>
+      <div class="kpi"><div class="v">13 849</div><div class="l">суммарный охват репостов</div></div>
+      <div class="kpi"><div class="v">227</div><div class="l">средний охват репоста</div></div>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <div class="chartbox"><canvas id="cReposts"></canvas></div>
+        <div class="note">Топ каналов по числу репостов в ленте BLOOM.</div>
+      </div>
+      <div class="card">
+        <div class="chartbox"><canvas id="cRepostType"></canvas></div>
+        <div class="note">Состав сети по типам каналов.</div>
+      </div>
+    </div>
+    <div class="card" style="margin-top:16px;overflow-x:auto">
+      <table>
+        <thead><tr><th>Канал</th><th>Тип</th><th class="num">Репостов</th><th class="num">Ср. охват</th><th class="num">Суммарно</th><th>Период</th></tr></thead>
+        <tbody id="repBody"></tbody>
+      </table>
+    </div>
+    <div class="insight" style="margin-top:16px">
+      <b>Что показывает сеть:</b> ядро — событийные коллаборации (KONKLAV — 17 репостов, Asylum — 9, UMBRA, DiskoNoir, SABOTAGE) и медиа-афишные каналы Москвы, которые регулярно освещают вечеринки (ВСПИСКАХ — 15 репостов и в отношениях с BLOOM с мая 2024, DAILY DVIZH, ТУСОВОЧНЫЙ МАСТ, !N DANCE WE TRUST, В углу у колонки). Отдельный слой — артисты и резиденты, репостящие свои сеты (Peach Touch, Nikita Pikul, AGATA, lucid jucid). Это готовая партнёрская сеть для органического роста: с медиа-каналами стоит закреплять регулярные обмены, а с площадками и ко-промо — расширять кросс-постинг.
+    </div>
+    <div class="note">Направление данных: Telegram-превью показывает каналы, чьи посты BLOOM репостит к себе (партнёры и медиа, освещающие события), а не полный список всех, кто пересылает посты BLOOM наружу. Полная картина исходящих репостов доступна только в TGStat с авторизацией — при желании подключим отдельно.</div>
+  </section>
+
+  <!-- Выводы -->
+  <section>
+    <h2>Выводы и рекомендации</h2>
+
+    <div class="rec g">
+      <h3>1. Фото-анонс события — двигатель канала</h3>
+      <p>Фото-посты дают в 4–9 раз больше охвата и реакций, чем другие форматы. Каждое событие должно получать сильный, отдельный фото-анонс с чёткой афишей. Это самый недоиспользованный рычаг: фото — лишь 22% контента.</p>
+    </div>
+    <div class="rec">
+      <h3>2. «Больше постов» перестало работать</h3>
+      <p>С ноября 2025 частота выросла до 28–41 постов/мес, но средний охват на пост упал вдвое-втрое. Признак усталости ленты и разбавления ценного контента служебным. Рекомендация: перейти к 8–12 качественным публикациям в месяц вместо 30–40, делая ставку на плотность смысла.</p>
+    </div>
+    <div class="rec a">
+      <h3>3. Репосты дилютируют ленту</h3>
+      <p>61 репост в среднем набирает 227 просмотров — ниже медианы. Чистые репосты партнёров без своей рамки не работают. Либо сокращать их, либо добавлять авторский комментарий / визуал, превращая репост в свой контент.</p>
+    </div>
+    <div class="rec c">
+      <h3>4. Узкое место — 710 подписчиков, а не охват</h3>
+      <p>Охват событий (10–19к) заимствуется у промо-сети через репосты. Своя база мала. Нужна системная воронка подписки: QR-коды и CTA «подпишись» на самих вечеринках, ранний доступ к билетам и гест-листам только для подписчиков, обмен подписками (а не просто репостами) с партнёрами.</p>
+    </div>
+    <div class="rec p">
+      <h3>5. Розыгрыши и интерактив поднимают и охват, и ER</h3>
+      <p>Пост-розыгрыш билетов (id 495) набрал 11 200 просмотров, а самый «реакционный» пост (id 737: 258 просмотров / 67 реакций, ER 26%) показывает, что аудитория активно откликается на личные и игровые форматы. 1–2 конкурса на цикл события + опросы по лайн-апу усилят вовлечённость.</p>
+    </div>
+    <div class="rec">
+      <h3>6. Тайминг и ритм</h3>
+      <p>Держите анонсы в прайм 17:00–20:00 будни. Живое покрытие ночью пт/сб работает на атмосферу — оставляйте его, но как видео-рекап, а не основной охватный формат. Ровный календарь (2–3 сильных поста в неделю) обгонит нынешние всплески и провалы.</p>
+    </div>
+    <div class="note">Ограничение данных: TGStat закрыл историю подписчиков под авторизацию, поэтому кривая роста подписчиков недоступна. Динамика охвата на пост здесь — лучший доступный прокси роста/спада аудитории. Оформление и визуал оценивались косвенно (через охват фото-анонсов); для детального разбора визуала можно отдельно проанализировать сами афиши.</div>
+  </section>
+
+  <div class="note" style="text-align:center;margin-top:30px">Источник: <a href="https://t.me/s/bloomparty" style="color:var(--cyan)">t.me/s/bloomparty</a> · собрано 16.07.2026 · 495 постов с данными о просмотрах</div>
+  </div><!-- /tab-tg -->
+
+  <!-- ВЕЧЕРИНКИ -->
+  <div id="tab-parties" class="tabpanel">
+    <section>
+      <h2>Вечеринки: сводка (18 событий за 2 года, финансы по 14)</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="v">18</div><div class="l">вечеринок за 2 года</div><div class="d" style="color:var(--mut)">финансы по 14; 4 в 2024 без учёта</div></div>
+        <div class="kpi"><div class="v">~2 270</div><div class="l">гостей суммарно</div><div class="d" style="color:var(--mut)">ср. 175 на событие</div></div>
+        <div class="kpi"><div class="v">3.13 млн ₽</div><div class="l">оборот событий (полный)</div><div class="d" style="color:var(--mut)">по 14 событиям</div></div>
+        <div class="kpi"><div class="v neg">−40 666 ₽</div><div class="l">чистый результат Bloom</div><div class="d neg">сумма долей Bloom — в минусе</div></div>
+        <div class="kpi"><div class="v">~960 ₽</div><div class="l">средний чек события</div><div class="d" style="color:var(--mut)">полная выручка / гость</div></div>
+        <div class="kpi"><div class="v">36%</div><div class="l">событий в плюсе для Bloom</div><div class="d" style="color:var(--mut)">5 плюс, 6 минус, 3 ноль</div></div>
+      </div>
+      <div class="insight" style="margin-top:16px"><b>Как читать:</b> выручка, расходы и прибыль в таблице и графиках — полные по событию; отдельно выделена <b>доля Bloom</b> — ваш реальный заработок. По сумме долей Bloom за 2 года промо в минусе на −40 666 ₽. Провал перекрывает почти всё: Fabula 13.02 (−116 432 ₽, большая смета и бар 350к площадке) — без него было бы +75.8к. Реальную прибыль Bloom приносят события с нулевой арендой и выгодным баром: DEX (+68.5к из 205.6к прибыли события) и RNDM (+54к). В коллабах Зангези и KONKLAV доля Bloom выходит в ноль (полные цифры KONKLAV — из сметы, которую вёл DEKADANCE). Вывод: резать смету, требовать бар-дил или спонсора на дорогих площадках и заходить в коллаб только там, где доля Bloom плюсовая.</div>
+    </section>
+    <section>
+      <h2>Выручка / расходы / прибыль по событиям</h2>
+      <div class="card">
+        <div class="toggle">
+          <span style="color:var(--mut);font-size:12px;margin-right:2px">Показать:</span>
+          <button id="plBloom" class="tg active">доля Bloom</button>
+          <button id="plFull" class="tg">полный оборот события</button>
+        </div>
+        <div class="chartbox tall"><canvas id="pPL"></canvas></div>
+        <div class="note">По умолчанию — доля Bloom (сопоставимый масштаб). Переключатель «полный оборот» показывает весь бюджет события (там DEX и коллабы кратно больше). Там, где расходы выше выручки, прибыль в минусе — Fabula, НПО 20.03, Шизич.</div></div>
+    </section>
+    <section>
+      <h2>Посещаемость и прибыль по событиям</h2>
+      <div class="grid2">
+        <div class="card"><div class="chartbox"><canvas id="pGuests"></canvas></div>
+          <div class="note">Гостей по событиям (пунктир — медиана 130). DEX — рекорд 627.</div></div>
+        <div class="card"><div class="chartbox"><canvas id="pProfit"></canvas></div>
+          <div class="note">Серые столбцы — полная прибыль события, цветные — доля Bloom (зелёная плюс, розовая минус). Для соло они совпадают.</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Средний чек и эффективность площадок</h2>
+      <div class="grid2">
+        <div class="card"><div class="chartbox"><canvas id="pCheck"></canvas></div>
+          <div class="note">Средний чек = полная выручка события / гость.</div></div>
+        <div class="card"><div class="chartbox"><canvas id="pVenue"></canvas></div>
+          <div class="note">Средняя прибыль Bloom (доля) по площадкам.</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Все события</h2>
+      <div class="card" style="overflow-x:auto"><table>
+        <thead><tr><th>Дата</th><th>Событие</th><th>Площадка</th><th>Тип</th><th class="num">Гостей</th><th class="num">Выручка</th><th class="num">Расходы</th><th class="num">Прибыль события</th><th class="num">Доля Bloom</th></tr></thead>
+        <tbody id="partyBody"></tbody></table>
+        <div class="note">Серые строки — первые вечеринки 2024 года (с 28.04.2024, площадки Myst и Noor bar), реконструированы по анонсам в Telegram и финансово не учитывались. Выручка, расходы и прибыль — полные по событию; «Доля Bloom» — заработок Bloom (для коллабов ⅓/½, для соло «=» равно прибыли). KONKLAV 16.05 — смету вёл DEKADANCE, доля Bloom вышла в ноль; Зангези — доля Bloom 22.5к ушла на украшение, тоже ноль. «~» — оценка организаторов, «фри» — бесплатный вход. Прочерк — нет данных.</div></div>
+    </section>
+    <section>
+      <h2>Промокоды: что реально конвертит</h2>
+      <div class="card">
+        <div class="toggle">
+          <span style="color:var(--mut);font-size:12px;margin-right:2px">Событие:</span>
+          <button id="pmA" class="tg active">НПО 20.03</button>
+          <button id="pmB" class="tg">Зангези 04.07</button>
+        </div>
+        <div class="chartbox"><canvas id="pPromo"></canvas></div>
+        <div class="note">Переходы против оплаченных билетов по промокодам. На обоих событиях конвертируют собственный код (BLOOMS) и артисты (Evidance, Moonoton, Lutanina, DKTN); медиа-каналы дают переходы, но почти без оплат — это охват и узнаваемость, а не канал прямых продаж.</div></div>
+    </section>
+    <section>
+      <h2>Выводы по вечеринкам</h2>
+      <div class="rec g"><h3>1. Аренда и бар решают прибыль</h3><p>Прибыльны события с нулевой арендой и выгодным баром: DEX (+68.5к, доля Bloom) и RNDM (+54к). Fabula с баром 350к в пользу площадки — минус 116к при полном зале. Перед событием фиксируйте условия аренды и долю бара; без выгодного бар-дила большие площадки убыточны, сколько бы гостей ни пришло.</p></div>
+      <div class="rec"><h3>2. 2026 — год так и не вышел в плюс</h3><p>Fabula −116к, НПО 20.03 −23к, Шизич −41к — три минуса подряд; KONKLAV и Зангези вышли в ноль. Расходы систематически обгоняют выручку. Ввести жёсткий потолок сметы (расходы ≤ прогноз выручки по медиане ~160к) и не брать крупные площадки без спонсора или бар-дила.</p></div>
+      <div class="rec c"><h3>3. Коллабы — риск нулевой доли</h3><p>В коллабе Bloom получает лишь свою долю (⅓ или ½), а расходы несёт свои. DEX сработал (+68.5к), но Зангези и KONKLAV вышли ровно в ноль: доля Bloom едва покрыла его затраты, а в Зангези 22.5к прибыли и вовсе ушли на украшение площадки. Заходить в коллаб стоит только когда доля Bloom заведомо плюсовая и Bloom контролирует свою часть сметы.</p></div>
+      <div class="rec p"><h3>4. Промо: разделяйте охват и продажи</h3><p>Медиа-каналы приносят переходы, но почти не конвертят в билеты; продажи дают собственный код и артисты. Усиливать реферальные коды артистов и своей базы, а медиа считать как узнаваемость, не как продажи.</p></div>
+      <div class="rec a"><h3>5. Средний чек ~885 ₽ — есть рост</h3><p>Поднять тарифы ранних/стандарт-билетов и активнее продавать предпродажу (конвертится лучше входа) — это повышает выручку без роста затрат.</p></div>
+    </section>
+    <div class="note" style="text-align:center;margin-top:20px">Источник: сметы и отчёты BLOOM (папка СМЕТЫ, Статистика_2026). Часть значений по гостям — оценки организаторов. Выручка и прибыль приведены к правилу «прибыль = выручка − расходы».</div>
+  </div><!-- /tab-parties -->
+
+  <!-- INSTAGRAM -->
+  <div id="tab-ig" class="tabpanel">
+    <section>
+      <h2>Instagram @bloommoscowevents: сводка (146 постов, авг 2024 — июл 2026)</h2>
+      <div class="kpis">
+        <div class="kpi"><div class="v">146</div><div class="l">публикаций</div><div class="d" style="color:var(--mut)">432 подписчика</div></div>
+        <div class="kpi"><div class="v">46</div><div class="l">медиана вовлечённости</div><div class="d" style="color:var(--mut)">лайки + комментарии</div></div>
+        <div class="kpi"><div class="v">77</div><div class="l">средние лайки</div><div class="d up">макс 2 263</div></div>
+        <div class="kpi"><div class="v">4 481</div><div class="l">ср. просмотры Reels</div><div class="d up">≈ 10× подписчиков</div></div>
+        <div class="kpi"><div class="v">70</div><div class="l">Reels (48% контента)</div><div class="d" style="color:var(--mut)">главный охват</div></div>
+        <div class="kpi"><div class="v">12 385</div><div class="l">лайков + комментов всего</div><div class="d" style="color:var(--mut)">11 269 + 1 116</div></div>
+      </div>
+      <div class="insight" style="margin-top:16px"><b>Главный вывод:</b> Reels — двигатель охвата: в среднем 4 481 просмотр (до 47 611), это в 10 раз больше числа подписчиков, и почти половина контента. Именно они приводят новую аудиторию. Карусели дают больше всего лайков от базы (в среднем 106 против 59 у фото). Вовлечённость выросла кратно: с ~12 лайков на пост в 2024 до 70–250 в 2026. Узкое место — те же 432 подписчика: охват большой, но конверсия в подписку низкая.</div>
+    </section>
+    <section>
+      <h2>Динамика: постинг и средние лайки по месяцам</h2>
+      <div class="card">
+        <div class="toggle"><button id="igzResetG" class="tg" title="Сбросить масштаб">⤢ сбросить масштаб</button><span style="flex:1"></span><span style="color:var(--mut);font-size:12px">колесо — зум · Shift+рамка — точный зум · тянуть — сдвиг</span></div>
+        <div class="chartbox tall"><canvas id="igGrowth"></canvas></div>
+        <div class="note">Столбцы — число постов в месяц, линия — средние лайки на пост. Виден рост вовлечённости во второй половине 2025 и в 2026.</div></div>
+    </section>
+    <section>
+      <h2>Каждый пост: вовлечённость во времени (лог. шкала)</h2>
+      <div class="card">
+        <div class="toggle"><button id="igzReset" class="tg" title="Сбросить масштаб">⤢ сбросить масштаб</button><span style="flex:1"></span><span style="color:var(--mut);font-size:12px">колесо — зум · Shift+рамка — точный зум · тянуть — сдвиг</span></div>
+        <div class="chartbox tall"><canvas id="igScatter"></canvas></div>
+        <div id="igScLegend" class="legend"></div>
+        <div class="note">Каждая точка — пост (лайки + комментарии). Ярко видны вирусные пики: карусель-анонс Dark Bloom в Fabula (2 263 лайка) и reels-анонсы КОНКЛАВа.</div></div>
+    </section>
+    <section>
+      <h2>Форматы контента</h2>
+      <div class="grid2">
+        <div class="card"><div class="chartbox"><canvas id="igTypeLikes"></canvas></div><div class="note">Средние лайки по типу. Карусели — лидер по лайкам.</div></div>
+        <div class="card"><div class="chartbox"><canvas id="igTypeShare"></canvas></div><div class="note">Доля типов контента. Reels + карусели — почти весь профиль.</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Reels — двигатель охвата</h2>
+      <div class="grid2">
+        <div class="card"><div class="chartbox"><canvas id="igReelViews"></canvas></div><div class="note">Средние просмотры Reels по месяцам. Пики — вирусные анонсы событий.</div></div>
+        <div class="card" style="overflow-x:auto"><table><thead><tr><th>Дата</th><th class="num">Просмотры</th><th class="num">Лайки</th><th class="num">Комм.</th></tr></thead><tbody id="igReelBody"></tbody></table><div class="note">Топ-10 Reels по просмотрам. Строки кликабельны.</div></div>
+      </div>
+    </section>
+    <section>
+      <h2>Вовлечённость по месяцам</h2>
+      <div class="card"><div class="chartbox"><canvas id="igER"></canvas></div>
+        <div class="note">Линия — вовлечённость на пост (лайки + комментарии), столбцы — среднее число комментариев. Всплеск комментариев дают розыгрыши (до 157 на пост).</div></div>
+    </section>
+    <section>
+      <h2>Лучший день для поста: вовлечённость по дням недели</h2>
+      <div class="card"><div class="chartbox"><canvas id="igWeekday"></canvas></div>
+        <div class="note">Средняя вовлечённость (лайки + комментарии) по дню недели — подсказывает, когда посты заходят лучше и когда планировать анонсы.</div></div>
+    </section>
+    <section>
+      <h2>Когда выходят посты (день недели × час, МСК)</h2>
+      <div class="card">
+        <div class="toggle">
+          <span style="color:var(--mut);font-size:12px;margin-right:2px">Цвет ячейки:</span>
+          <button id="igHFreq" class="tg active">частота</button>
+          <button id="igHViews" class="tg">средняя вовлечённость</button>
+          <span style="flex:1"></span><span id="igHLegend" style="font-size:11px;color:var(--mut);display:inline-flex;align-items:center"></span>
+        </div>
+        <div id="igHeatWrap" style="position:relative"><div id="igHeat" class="heat"></div><div id="igHeatTip" class="heatTip"></div></div>
+        <div class="note">Наведите на ячейку — день, час, число постов и средняя вовлечённость. Основной постинг — будни, вечер.</div></div>
+    </section>
+    <section>
+      <h2>Топ-12 постов по вовлечённости</h2>
+      <div class="card" style="overflow-x:auto"><table>
+        <thead><tr><th>Дата</th><th>Тип</th><th class="num">Лайки</th><th class="num">Комм.</th><th class="num">Просмотры</th><th>О чём</th></tr></thead>
+        <tbody id="igTopBody"></tbody></table>
+        <div class="note">Строки кликабельны — ведут в Instagram.</div></div>
+    </section>
+    <section>
+      <h2>Выводы по Instagram</h2>
+      <div class="rec g"><h3>1. Reels — канал привлечения аудитории</h3><p>Reels дают 4 481 просмотра в среднем (до 47к) — в 10 раз больше базы, и это 48% контента. Именно они приносят охват вне подписчиков. Наращивать долю reels: анонсы событий, афтермуви, интервью — с чётким призывом подписаться в первых секундах.</p></div>
+      <div class="rec c"><h3>2. Карусели — вовлечение базы</h3><p>Карусели собирают больше всего лайков (106 против 59 у фото) — работают на лояльную аудиторию. Использовать для лайн-апов, разборов диджеев, бэкстейджа.</p></div>
+      <div class="rec a"><h3>3. Узкое место — 432 подписчика</h3><p>Охват reels огромный, но подписчиков мало: конверсия просмотра в подписку низкая. Добавить CTA «подпишись», закрепить лучшие reels, единый стиль профиля, вести с охватных reels на профиль и в Telegram.</p></div>
+      <div class="rec p"><h3>4. Розыгрыши и интерактив</h3><p>Пост-розыгрыш собрал 157 комментариев — на порядок выше обычного. Регулярные конкурсы и вопросы в сторис/подписях раскачивают вовлечённость и алгоритм.</p></div>
+      <div class="rec"><h3>5. Держать темп и рост</h3><p>С середины 2025 и постинг, и вовлечённость выросли кратно — тренд положительный. Держать 8–12 постов в месяц со ставкой на reels-анонсы и карусели-контент.</p></div>
+    </section>
+    <div class="note" style="text-align:center;margin-top:20px">Источник: Instagram @bloommoscowevents, собрано через вашу сессию 17.07.2026. Показаны лайки, комментарии и просмотры Reels; охваты и impressions доступны только в Instagram Insights — при выгрузке добавлю.</div>
+  </div><!-- /tab-ig -->
+</div>
+
+<script>
+// ---- DATA ----
+const monthly = [
+ {m:"2024-04",posts:34,av:484,ar:7,mx:5910,er:1.45},{m:"2024-05",posts:14,av:1486,ar:9.3,mx:17400,er:0.62},
+ {m:"2024-06",posts:17,av:279,ar:7,mx:646,er:2.51},{m:"2024-07",posts:1,av:469,ar:8,mx:469,er:1.71},
+ {m:"2024-08",posts:17,av:1328,ar:9.9,mx:12400,er:0.75},{m:"2024-09",posts:1,av:481,ar:15,mx:481,er:3.12},
+ {m:"2024-10",posts:12,av:1034,ar:8.7,mx:6130,er:0.84},{m:"2024-11",posts:1,av:312,ar:7,mx:312,er:2.24},
+ {m:"2024-12",posts:10,av:1511,ar:8,mx:12700,er:0.53},{m:"2025-01",posts:3,av:236,ar:5.3,mx:289,er:2.26},
+ {m:"2025-02",posts:31,av:826,ar:5.3,mx:14500,er:0.64},{m:"2025-03",posts:16,av:1238,ar:5.3,mx:12700,er:0.42},
+ {m:"2025-04",posts:3,av:3883,ar:12.7,mx:10700,er:0.33},{m:"2025-05",posts:13,av:649,ar:8.2,mx:1670,er:1.27},
+ {m:"2025-06",posts:17,av:703,ar:10,mx:4700,er:1.61},{m:"2025-07",posts:23,av:927,ar:7.6,mx:11900,er:0.82},
+ {m:"2025-08",posts:21,av:1614,ar:7.2,mx:18900,er:0.45},{m:"2025-09",posts:8,av:562,ar:12.9,mx:948,er:2.29},
+ {m:"2025-10",posts:9,av:254,ar:5.2,mx:314,er:2.06},{m:"2025-11",posts:28,av:715,ar:7,mx:11200,er:0.98},
+ {m:"2025-12",posts:34,av:844,ar:8.1,mx:10400,er:0.97},{m:"2026-01",posts:35,av:903,ar:6.2,mx:11700,er:0.68},
+ {m:"2026-02",posts:31,av:662,ar:12.1,mx:5940,er:1.83},{m:"2026-03",posts:41,av:581,ar:8.5,mx:7550,er:1.46},
+ {m:"2026-04",posts:26,av:598,ar:7.5,mx:8870,er:1.25},{m:"2026-05",posts:25,av:197,ar:3.4,mx:749,er:1.7},
+ {m:"2026-06",posts:14,av:629,ar:6.6,mx:3390,er:1.06},{m:"2026-07",posts:12,av:154,ar:3.7,mx:599,er:2.38}
+];
+const typeStats = {photo:{n:109,avgV:2136,avgR:10.6},video:{n:167,avgV:526,avgR:8.2},text:{n:161,avgV:338,avgR:5.4},repost:{n:61,avgV:227,avgR:5.9}};
+const heat = [[0,0,0,0,0,0,0,0,0,1,3,2,5,8,3,4,3,7,11,6,6,3,0,0],[0,1,0,0,0,0,0,0,0,0,2,3,3,0,7,11,5,7,2,9,6,3,0,0],[0,0,0,0,0,0,0,0,0,0,2,7,4,7,5,8,7,7,7,8,3,2,0,0],[0,0,0,0,0,0,0,0,0,0,0,3,6,6,4,6,10,8,8,6,9,4,2,2],[3,5,3,0,0,0,0,0,0,0,2,3,10,3,5,5,5,7,7,7,5,7,12,9],[11,3,11,7,2,2,1,0,0,0,0,0,5,3,3,3,3,2,4,1,3,3,4,4],[13,8,2,4,4,0,0,0,0,0,0,1,3,6,6,0,3,2,3,3,3,0,2,0]];
+const HEATAVG = [[0,0,0,0,0,0,0,0,0,11200,259,1148,239,2031,259,235,328,251,271,346,5330,3839,0,0],[0,227,0,0,0,0,0,0,0,0,386,277,260,0,2041,498,370,296,280,398,328,2978,0,0],[0,0,0,0,0,0,0,0,0,0,241,440,445,214,434,2040,2752,392,2996,612,274,275,0,0],[0,0,0,0,0,0,0,0,0,0,0,280,266,283,242,1236,373,2480,460,378,1584,2766,266,295],[447,357,608,0,0,0,0,0,0,0,223,1256,1668,815,2916,666,454,237,362,394,242,483,303,450],[357,272,300,298,260,235,252,0,0,0,0,0,1415,414,437,260,361,161,455,283,211,160,237,231],[418,423,696,362,276,0,0,0,0,0,0,1750,226,343,244,0,262,181,320,315,178,0,239,0]];
+const topPosts = [
+ {id:436,dt:"2025-08-13",v:18900,r:22,t:"photo",s:"Анонс 22.08 Dark Bloom — «у каждого есть теневая сторона»"},
+ {id:143,dt:"2024-05-22",v:17400,r:18,t:"photo",s:"Старт летнего сезона — хаус, техно, электро"},
+ {id:283,dt:"2025-02-03",v:14500,r:16,t:"photo",s:"Старт года: вечеринка в Powerhouse 15 февраля"},
+ {id:262,dt:"2024-12-16",v:12700,r:11,t:"photo",s:"Завершающая вечеринка года в Noor bar, 20 декабря"},
+ {id:329,dt:"2025-03-11",v:12700,r:18,t:"photo",s:"15 марта в Noor bar, расширенный лайн-ап"},
+ {id:206,dt:"2024-08-21",v:12400,r:13,t:"photo",s:"«Три — счастливое число» (нумерология события)"},
+ {id:400,dt:"2025-07-17",v:11900,r:13,t:"photo",s:"25 июля впервые в Community — библиотека клуба"},
+ {id:619,dt:"2026-01-22",v:11700,r:19,t:"photo",s:"Dark Bloom Masquerade — 13 февраля в FABULA HQ"},
+ {id:495,dt:"2025-11-10",v:11200,r:6,t:"video",s:"Розыгрыш 3 билетов: Asylum x Bloom x DiskoNoir в DEX"},
+ {id:355,dt:"2025-04-28",v:10700,r:13,t:"photo",s:"День рождения BLOOM — каналу год"},
+ {id:531,dt:"2025-12-04",v:10400,r:24,t:"photo",s:"19 декабря коллаба UMBRA × dance в НПО Мелодия"},
+ {id:777,dt:"2026-04-06",v:8870,r:22,t:"video",s:"Двухлетие Bloom в Шизиче, 17 апреля"}
+];
+// per-post series: "dayFrom2024-01-01,views,typeCode(0ph 1vid 2txt 3rep)" separated by ;
+const SERIES = "94,5910,0;96,345,2;98,261,0;99,224,0;99,279,2;100,220,0;101,249,1;102,224,1;103,228,2;104,254,2;105,296,1;106,262,1;107,224,2;108,239,0;108,241,2;109,243,1;110,250,2;111,255,1;111,234,1;111,243,2;112,2040,1;112,277,1;113,233,1;113,272,1;114,289,2;114,269,2;115,269,2;115,278,3;116,261,3;116,277,2;117,335,0;117,283,1;117,291,2;118,385,0;122,336,1;142,17400,0;143,383,1;144,234,1;145,188,3;146,221,0;147,239,0;147,239,2;147,229,1;148,223,1;149,268,2;149,442,1;150,212,1;151,190,3;152,220,2;153,230,1;153,227,2;154,224,2;154,228,2;154,216,1;154,224,1;155,233,2;156,218,2;156,230,3;157,257,3;157,266,2;158,266,3;158,307,0;159,646,0;159,325,1;162,425,3;212,469,0;233,12400,0;234,498,1;234,381,2;235,363,0;236,269,1;237,303,2;238,302,1;238,349,2;239,330,1;239,592,1;240,308,1;241,367,1;241,1210,2;242,426,0;242,3600,0;242,425,1;242,459,1;246,481,1;277,1200,2;283,6130,0;287,394,0;288,303,1;289,315,1;290,315,1;290,348,1;291,1830,0;291,364,1;291,371,2;291,425,1;291,409,2;318,312,1;346,312,0;350,12700,0;351,280,2;352,252,1;353,285,1;354,233,2;354,256,0;354,275,1;354,272,2;365,243,2;394,234,1;395,184,2;395,289,3;398,392,0;399,14500,0;400,389,0;401,268,0;402,700,0;406,231,1;406,241,2;407,242,1;408,301,0;408,305,0;409,296,1;409,321,0;410,290,3;410,291,2;411,299,2;411,643,0;411,272,1;411,268,2;411,273,1;411,276,1;411,275,2;411,293,1;411,298,2;411,1240,1;411,308,2;412,311,1;412,312,2;412,342,1;412,365,2;421,644,0;421,411,0;432,303,2;435,12700,0;436,1050,1;436,340,1;437,322,2;439,299,0;439,268,1;439,269,2;439,293,0;439,301,1;439,312,2;439,1040,1;439,352,2;440,394,1;440,430,2;443,1130,0;468,501,2;483,10700,0;485,447,0;486,395,0;487,388,0;487,342,1;487,338,2;487,1410,1;487,352,2;487,376,1;487,386,2;487,1480,1;487,408,2;487,435,1;487,462,2;491,1670,1;538,310,0;539,4700,0;541,329,2;542,317,1;543,296,2;543,318,1;544,282,2;544,289,1;545,1750,0;545,316,2;545,303,1;545,310,1;545,421,1;545,319,2;545,289,2;548,266,2;563,11900,0;565,243,2;566,209,1;566,213,0;567,201,2;568,339,1;569,203,1;569,189,1;569,196,1;570,195,0;570,217,1;570,216,2;571,234,2;571,4380,0;571,226,0;571,218,1;571,205,2;571,261,3;571,270,1;571,274,2;572,310,3;577,356,1;590,18900,0;592,1610,1;595,301,1;596,259,3;596,326,2;597,294,2;597,296,1;597,2110,0;599,339,1;599,5860,0;599,299,1;599,290,2;599,289,1;599,293,2;599,297,1;599,307,2;599,322,1;599,333,2;600,337,1;600,372,2;606,466,1;610,472,1;617,590,1;617,553,2;618,802,2;620,341,0;624,299,2;627,948,2;631,494,1;641,276,2;646,238,3;651,314,3;658,256,3;666,252,1;666,242,1;666,233,2;668,243,1;669,229,2;670,1250,1;672,220,1;674,188,1;675,230,1;675,155,3;676,255,1;676,198,3;678,269,1;679,11200,1;679,336,1;680,1110,1;681,305,1;682,292,2;683,212,3;683,225,3;683,305,1;683,282,2;683,331,1;683,306,2;684,346,1;684,318,2;693,207,3;693,227,3;694,255,2;695,281,1;698,233,1;698,242,2;698,252,1;701,263,1;702,1110,1;702,321,1;703,10400,0;704,389,2;705,372,0;707,311,2;708,312,1;708,273,2;709,588,0;709,596,2;710,292,2;710,555,0;711,482,2;714,533,0;714,347,1;715,383,2;716,1020,2;718,5720,0;718,493,2;718,213,3;718,197,3;719,191,3;719,212,3;719,221,2;719,231,3;719,239,2;719,252,1;723,666,1;725,226,3;726,302,2;726,333,1;728,323,2;729,322,2;731,329,2;733,5590,0;735,757,0;736,326,0;738,255,2;738,325,0;738,254,1;738,254,2;738,258,1;738,250,2;738,262,1;738,269,2;738,286,1;738,303,2;738,732,1;738,272,2;738,336,3;738,319,1;738,304,2;738,357,3;738,382,2;738,423,1;738,577,1;738,614,1;738,632,2;748,490,2;752,11700,0;753,642,2;753,510,2;755,575,2;756,427,3;756,494,2;759,1240,1;760,479,0;761,398,0;763,1100,2;764,390,0;764,437,2;765,331,3;765,394,2;766,376,2;767,1390,1;767,813,1;767,377,2;768,377,0;770,317,3;770,355,1;770,368,0;771,450,0;771,406,2;772,814,1;772,400,3;772,437,1;773,472,2;774,5940,0;774,442,1;774,385,2;774,417,1;774,388,2;777,478,0;777,347,0;778,507,0;779,285,3;780,366,0;787,317,1;788,651,1;792,416,1;797,244,1;798,312,2;798,288,3;799,7550,0;800,316,2;800,306,0;801,279,0;801,277,0;802,265,0;804,245,0;805,256,1;805,249,0;805,229,3;806,268,2;806,258,0;807,219,2;807,225,1;807,221,1;807,239,1;808,225,0;808,256,0;808,285,2;809,3110,0;809,302,2;809,292,1;809,255,2;809,307,1;809,255,2;809,797,1;809,267,2;809,280,1;809,272,2;809,257,3;810,299,2;812,273,1;812,303,1;812,320,1;817,778,2;817,1320,1;820,696,2;822,308,3;826,8870,1;827,266,2;827,254,0;828,241,0;828,235,1;829,403,0;831,199,1;831,186,2;832,211,0;833,167,3;834,213,1;835,224,0;835,206,2;835,228,3;836,242,0;837,1140,0;837,238,2;837,216,2;837,249,1;841,189,1;842,172,3;843,219,1;844,231,2;844,213,3;848,228,3;853,180,2;854,161,3;854,160,3;854,176,3;855,175,3;856,183,2;856,192,3;861,143,3;861,133,3;861,165,3;863,151,3;863,164,3;864,165,2;864,145,3;866,133,3;866,188,0;866,183,1;866,193,2;866,749,1;866,209,2;867,198,1;867,200,2;875,139,3;876,183,0;876,259,0;885,229,3;889,235,0;898,1770,0;903,842,2;903,3390,0;905,224,0;906,174,2;906,799,0;907,165,2;908,299,0;908,158,1;908,151,2;910,140,0;911,235,0;912,132,0;913,137,0;913,140,2;914,121,2;914,111,3;914,141,0;915,599,0;915,162,1;915,92,1;915,96,2;916,66,3;916,52,3";
+
+// per-post topic + short label, aligned 1:1 with SERIES order. "topicCode|label" joined by ~
+// topics: 0 Анонс события, 1 Лайн-ап/диджеи, 2 Билеты, 3 Розыгрыш, 4 Лайв/афтер, 5 Репост, 6 Оргвопросы, 7 Музыка/прочее
+const TLABELS = `0|28 апреля в Myst пройдёт н~7|Вдохновляемся хаусовым мик~0|Вечеринкой BLOOM мы праздн~0|Хотим рассказать вам о лок~2|🍃Успей купить билеты за 1~2|Как видит нашу тусовку ней~1|Evidance — диджей и техно-~1|Сегодня мы расскажем еще о~7|Сегодня слушаем чудесный с~7|Сегодня слушаем классный с~1|Никита Miami — московский ~1|Сегодня представляем вам е~7|Сегодня расслабляемся под ~4|🌸 Оформление нашей вечери~3|В каналах у наших друзей м~1|AGATA — Dj, продюсер и орг~0|Как вы помните, мы отмечае~7|Мы нашли для вас максималь~4|(без подписи)~0|До вечеринки осталось ровн~0|28 апреля в Myst пройдёт в~1|Сегодня представляем вам е~4|(без подписи)~1|Представляем вам еще одног~7|Именно сегодня медиа ВСПИС~3|Ребята! В честь своего дня~7|Сегодня слушаем b2b сет Vl~4|(без подписи)~4|(без подписи)~0|До начала вечеринки остало~0|🍷 Для вечеринки BLOOM в ч~4|(без подписи)~0|Вечеринка уже завтра! 😍 З~6|Ждём всех сегодня 🌷 Тайми~4|BLOOM прошел максимально д~0|Начинаем летний сезон прав~1|Сегодня представляем вам н~1|Представляем вам следующег~5|Продолжаем рубрику #архивы~0|Делимся с вами визуальным ~0|(без подписи)~7|(без подписи)~0|И, конечно же, правильный ~1|Сегодня представляем вам е~0|Ребята! Напоминаем, что вх~1|Nikita Pikul — московский ~1|Спешим представить вам наш~5|🖤 Привет, на связи Evidan~7|Ребята! Выбрали для вас оч~1|Сегодня рассказываем о наш~7|Вдогонку делимся крутейшим~0|Ребята! Напоминаем, что вх~7|Сегодня слушаем микс Паши ~4|(без подписи)~1|Друзья, сегодня мы бы хоте~7|Сегодня рекомендуем к прос~7|В этот жаркий ленивый день~5|Специальный коктейль к веч~4|(без подписи)~7|Друзья, спешим сообщить, ч~4|(без подписи)~7|Друзья! До старта BLOOM ос~6|Тайминг сегодняшней вечери~4|(без подписи)~5|Классно потусили на второй~7|8.06 BLOOM в Myst, плёночк~7|Три — счастливое число. В ~1|Сегодня представляем вам н~7|В догонку слушаем микс Pac~7|Сегодня расскажем вам о ба~1|Представляем нашего следую~7|Друзья, сегодня начинаем д~1|Сегодня представляем вам н~7|В догонку, микс Дениса Слу~1|Сегодня представляем вам е~0|Напоминаем 🖤30 августа BL~1|А сегодня рассказываем о н~1|Следующий артист BLOOM ✌🏻~0|Уже завтра наша вечеринка!~0|Ребята! Уже сегодня наша в~6|Тайминг нашей вечеринки💜В~7|Pachino раздаёт 🪩~7|Красотка Peach Touch за пу~0|Друзья, собрали для вас ви~0|Следующая наша вечеринка 1~0|В разгар осени, 18 октября~7|Все помнят, что 18 октября~4|(без подписи)~1|Друзья! Представляем вам п~0|Друзья! Уже завтра мы игра~4|(без подписи)~6|Ребята, совсем скоро мы ст~4|(без подписи)~7|Друзья, вход на Кухню Нура~4|(без подписи)~4|А мы начали! Ждём 🖤~0|Bloom 18.10 Noor bar. Кухн~7|Соскучились? Через неделю ~0|Хорошие мои! 20 декабря BL~1|Сегодня наслаждаемся прият~1|Друзья! Сегодня представля~1|Представляем следующую арт~0|Ребята, настраиваемся на с~6|Сохраняем тайминг сегодняш~4|(без подписи)~4|Мы начали!~0|Дорогие, друзья!спасибо ва~0|Вспоминаем предыдущую вече~7|Мы поделились о том, как с~5|Интервью с творческим объе~7|Сегодня поздравляем Никиту~0|Скучали? В этом году BLOOM~1|Друзья! На вечеринке Bloom~1|Сегодня представляем перво~1|Сегодня представляем артис~1|Сегодня представляем еще о~1|А еще Андрей поделился с н~1|Сегодня представляем вам н~1|❤️ PОЗЫГPЫШ НА BLOOMВ эту ~7|Сегодня Никита, диджей и о~1|На вечеринке b2b сет Peach~1|Сегодня день рождения у на~4|(без подписи)~7|немного запоздалое, но поз~1|❤️ PОЗЫГPЫШ НА BLOOM В эту~0|Вечеринка уже сегодня 🖤 Д~4|(без подписи)~4|Мы начали 🖤~4|(без подписи)~4|(без подписи)~0|Второй танцпол. 🌸~4|(без подписи)~1|Evidance b2b Peach Touch ~4|(без подписи)~7|Все твои страхи — иллюзия~4|(без подписи)~7|Denis Kostitsyn 🌷~4|(без подписи)~7|Moonoton 🌸~4|Фотоотчет с bloom 15.02 от~0|(без подписи)~7|Поздравляем всех девушек с~1|Друзья! 15 марта BLOOM вно~1|Сегодня представляем пригл~1|Сегодня представляем вам е~7|В преддверии пятницы слуша~6|Сегодняшний тайминг! Ждём ~4|(без подписи)~0|Citizen начинает 🌺а мы жд~7|🌸🌸🌸~4|(без подписи)~7|Evidance стильно продолжае~4|(без подписи)~1|Неповторимая Peach Touch н~4|(без подписи)~7|Owen Pitch прямо из Санкт-~7|Фотографии от Воли Медведе~7|Друзья, чтобы вы совсем не~7|Друзья, у нас День Рождени~1|Представляем приглашенного~7|Свежая кровь. Даниил Кондр~6|тайминг сегодняшней пати ❤~4|(без подписи)~4|Мы начали ❤️~4|(без подписи)~7|Stepan Borin 💎~4|(без подписи)~7|Peach Touch 🌷~4|(без подписи)~7|Evidance 🦋~4|(без подписи)~1|Nikita Zinovev b2b Shaka ~4|отчет с нашего b-day :) бы~7|Скучали? Готовим что-то но~0|Летом хочется танцевать и ~7|Настраиваемся на нашу воск~4|(без подписи)~7|приглашение от peach touch~4|(без подписи)~0|Pachino приглашает 💔~4|(без подписи)~6|Тайминг сегодняшней пати в~7|Друзья! Трансляция началас~4|(без подписи)~4|(без подписи)~4|(без подписи)~7|Ну несемся, друзья~7|Всем кто был с нами online~7|Ребята 💫 В эти выходные б~0|25 июля BLOOM впервые обос~2|Друзья! Напоминаем, что би~7|Ой, ну каков Michael Dop ч~0|когда все уже ждут фоточки~7|Кто начинает строить планы~0|🩵 PОЗЫГPЫШ НА BLOOM В COM~1|TAGIR — диджей, продюсер и~1|Делимся прошлыми выступлен~1|Представляем нашего следую~0|Друзья! Мы специально разр~6|Представляем одного из наш~0|🩵 PОЗЫГPЫШ НА BLOOM В COM~2|Друзья! Пресейл билетов на~6|Тайминг сегодняшней ночи ~1|Ребят, посмотрите какая кр~4|(без подписи)~4|Мы начали!~5|SPECIAL BLOOM COCKTAIL SET~4|(без подписи)~7|раздает Peach Touch 💅🏻~5|Bloom team: Peach Touch за~4|Вспоминаем о прошедших тан~7|22.08 BLOOM: DarkКак модно~1|Ребята, сегодня знакомим в~1|Сегодня представляем следу~3|Розыгрыш 2 билетов на 22.0~7|Сегодня слушаем свеженький~1|Друзья, к большому сожален~4|(без подписи)~1|Друзья, как мы писали ране~7|Друзья, представляем нашег~6|Тайминг сегодняшней тусовк~4|(без подписи)~4|Мы начали 🩵💫~4|(без подписи)~7|🖤 Evidance~4|(без подписи)~7|🏴 OPUSTOSHIL~4|(без подписи)~7|⚫️ OHOTA~4|(без подписи)~7|⬛️ XANDR.VASILIEV~7|Небольшой видео отчет с Bl~7|Прошло почти две недели с ~0|Asylum x Bloom x DiskoNoir~0|Bloom в Dex 14 ноября 🖤~3|Внимание, конкурс! Хочешь ~0|Asylum x Bloom x DiskoNoir~7|Ребята, мы получили от вас~4|Запись с летнего и самого ~1|14 ноября команды Asylum, ~0|Друзья 🖤 Настраиваемся на~5|🌙 После тёмного эпизода в~5|14 ноября команды Asylum, ~5|Кстати, сегодня до 23:59 д~1|Друзья, представляем вам а~4|(без подписи)~7|Ёрлики на пати можно взять~1|Представляем следующего ар~7|Друзья, в этот пасмурный д~1|Наш следующий диджей BLOOM~1|Представляем нашего резиде~1|Друзья! Следующий артист B~1|Сегодня представляем нашег~3|⚡️РАЗЫГРЫВАЕМ 2 БИЛЕТА НА ~1|Друзья! Приветствуем еще о~5|Asylum x Bloom x DiskoNoir~1|Сегодня представляем нашег~3|‼️Розыгрыш 3 билетов на ве~1|Друзья! Наш следующий хедл~3|Прямо сейчас проходит сраз~1|Сегодня завершаем представ~2|Друзья 🖤 напоминаем, что ~5|Расписание выступлений на ~5|Важная информация по входу~4|(без подписи)~4|Мы начали! 🖤🖤🖤~4|(без подписи)~7|Несется! Peach Touch 🫦~4|(без подписи)~7|Evidance 🩵~5|🩷 #постотчёт с Asylum + B~5|наш с peach touch б2б на s~7|Друзья! Мы зарегали BLOOM ~7|Микс peach touch из Декса ~4|(без подписи)~7|💎 Наша Evidance на Underg~4|(без подписи)~1|⚡️Наша резидентка Evidance~0|Делимся парой классных вид~7|Сегодня день рождения Ильи~0|19 декабря в НПО Мелодия в~0|Друзья, на сон грядущий ло~1|Сегодня представляем ребят~0|Друзья, мы хотим порадоват~4|Вспоминаем как прошла наша~7|Dark Bloom & Umbra НПО 19.~1|Представляем приглашенных ~7|Вдогонку слушаем микс Andr~0|Друзья, промокод BLOOM со ~1|Представляем нашего первог~7|Настраиваемся на вечер пят~1|Друзья! Представляем нашег~3|Прямо сейчас проходит сраз~7|Друзья! Сегодня слушаем ми~0|Друзья ❤️ Для самых ранних~6|Тайминг сегодняшней ночи в~0|Наша вечеринка уже через ч~5|Abelle на вечеринке наших ~5|EVIDANCE на Bloom x Umbra~5|Katsura~5|katsura // нпо мелодия // ~7|Друзья, до 06:00 вход 1000~5|peach touch // нпо мелодия~7|Друзья, до 06:00 вход 1000~0|telegin как в старые добры~4|Небольшой видеоотчет из нп~5|До сих пор чувствуется при~1|Сегодня два наших резидент~4|(без подписи)~7|🤩Наше промо залетело в то~7|(без подписи)~7|Друзья, с Новым 2026 годом~0|8 января BLOOM в The Last ~7|PОЗЫГPЫШ НА BLOOMВ этот че~1|Друзья! Сегодня представля~7|PОЗЫГPЫШ НА BLOOM В этот ч~6|Тайминг сегодняшней пати в~4|(без подписи)~4|Мы начали :)~4|(без подписи)~7|Dias 🖤~4|(без подписи)~7|Artemov 💎~4|(без подписи)~7|Peach Touch 💜~4|(без подписи)~7|Emberche ❤️ Санкт-Петербур~5|Она❤️❤️PEACH TOUCH на Bloo~4|(без подписи)~7|Наша Evidance 💎~5|Наша красотка EVIDANCE на ~7|Evidance ❤️~4|(без подписи)~4|(без подписи)~4|(без подписи)~7|Andy звездочка 💎~7|Друзья! 13 февраля bloom d~0|Dark Bloom Masquerade13 фе~2|Друзья, напоминаем 💛 Сейч~0|Dark Bloom Masquerade   FA~2|Друзья!Сегодня последняя в~5|Мое первое выступление в 2~1|Сегодняшним вечером рекоме~3|КОНКУРС ДЛЯ АРТИСТОВ Мы оч~0|Dress code в Fabula 13 feb~0|До нашей вечеринки в Fabul~7|Сегодня день рождения у на~1|Hipushit — резидент комьюн~0|1 st. release. Друзья! Пер~3|🟣 РOЗЫГPЫШ НА BLOOMВ чест~3|КОНКУРС ДЛЯ АРТИСТОВ Мы оч~3|Ребята 💫 Прием миксов на ~0|Перед нашей вечеринкой в F~3|Победитель в конкурсе на с~0|1 st. release. Друзья! Пер~3|Сегодня представляем артис~3|Разыгрываем 3 билета на DA~1|Знакомимся ближе с нашими ~1|И следом за видео представ~7|Друзья! Сегодня день рожде~2|2 st. release. Сегодня в 2~1|Часть экспозиции под курат~3|✨ Совместно с командой Blo~1|Знакомимся ближе с организ~0|Dress code в Fabula 13 feb~6|Тайминг сегодняшней ночи B~7|Сегодня день рождения у Pe~2|Друзья! После 22:00 билеты~4|(без подписи)~7|готовимся к началу 🩵~4|Фотоотчет от Даши Почерк d~7|Part. 2~7|Все фотографии с dark bloo~5|Кажется, Dark Masquerade B~0|Продолжаем делиться фотогр~0|Asylum 13 марта в DEX! Отк~4|Афтермуви от Насти с Dark ~2|Bloom 20 марта в нпо мелод~4|(без подписи)~7|Друзья, напоминаем, что се~5|#stb stöb x Krakatau store~0|20 марта Bloom вновь собир~0|BLOOM   20.03   НПО мелоди~1|Начинаем представлять приг~1|Друзья, представляем следу~1|Мы продолжаем чуть ближе з~1|А мы продолжаем знакомить ~1|Сегодня на наши вопросы от~1|Наша резидентка и сооргани~1|Сегодня представляем нашег~3|Разыгрываем 2 билета на ве~7|Друзья, весна уже в самом ~1|Представляем нашего следую~7|Друзья, весна уже в самом ~7|Сегодня вспоминаем и слуша~0|Сегодня радуем сразу двумя~1|Сегодня на вопросы Bloom о~1|Следующий артист BLOOM в н~1|Ну и завершаем представлен~0|Друзья, а наша вечеринка у~6|Тайминг сегодняшней ночи ✨~2|Друзья, предпродажа доступ~4|(без подписи)~4|Мы начали!~4|(без подписи)~7|Himade ❤️~4|(без подписи)~1|Evidence b2b Moonoton~4|(без подписи)~7|Symbol ❤️~5|Symbol live // нпо // блум~7|С 05:00 и до 06:00 вход 10~1|видеоотчет bloom 20.03 в н~1|видеоотчет bloom 20.03 в н~0|Bloom нпо мелодия, часть 3~7|Evidance разносит сегодня ~4|(без подписи)~3|Друзья, сегодня вспоминаем~5|KϴNKLAV   DEX   16 МАЯ16 м~0|Bloom празднует двухлетие ~0|2 B-day BLOOM   17.04  ШИ~7|В честь дня рождения нашег~0|Проявили январскую плёнку!~1|А мы начинаем представлять~7|Сегодня на наши вопросы от~4|(без подписи)~7|Наша Peach Touch в прямом ~7|В честь дня рождения нашег~3|Ловите розыгрыш билетов и ~1|Загрузили запись долгождан~1|Dime Chu - музыкант и дидж~0|2 B-day BLOOM   17.04   ШИ~5|📺 Видеозапись эфира Sabot~1|Сегодня на наши вопросы от~6|Тайминг сегодняшней ночи B~0|Кстати, прямо по соседству~4|Мы начали 🖤~4|(без подписи)~1|Ребята, сегодня повышение ~5|КӨНКЛАВ   DEX   16 МАЯ16 м~0|Видеоотчет с B-day BLOOM в~1|8 января Энди дебютировал ~7|(без подписи)~5|BloomСозданная в 2024 году~7|Друзья! Мы находимся на ст~5|завтра повышение цены 🖤за~5|PEACH TOUCH Московский дид~5|Lera Foer Диджей, продюсер~5|сегодня повышение цены 👑з~7|Друзья! Спасибо за уделенн~5|EvidanceТехно-мама, основа~5|APOLLORUSHДиджей и продюсе~5|HELGA ZEITАртистка с фокус~5|VOVAТехно-артист, для кото~5|сегодня в 21:00 повышение ~3|Разыгрываем 3 билета на те~0|Друзья, уже в эту субботу ~5|ALTRUCKМосковский диджей с~5|по сценам~6|Тайминг сегодняшней ночи К~4|(без подписи)~7|Чекамся~4|(без подписи)~7|Evidance Конклав 🖤~4|(без подписи)~7|Peach Touch Конклав // Мел~5|Конклав в объективе Тимура~0|(без подписи)~0|Отчет Конклав   Dex 16.05 ~5|KONKLAV 16.05 DEX🎥 BOLDYR~7|Сегодня у нашей Эвелины де~0|27 июня Bloom + спецпоказ ~6|Друзья, мы в поиске AV-худ~0|4 июля — DARK BLOOM × ДЕМО~0|Пленка Evidance с B-day Bl~0|Друзья! Регистрация на кин~1|Представляем наших диджеев~0|Уже завтра — наша коллабор~6|Тайминг сегодняшнего Bloom~4|(без подписи)~4|Мы начали ✨~2|Друзья! Завтра будет повыш~1|Сегодня на вопросы bloom о~1|lutanina — сибирская молод~1|Сегодня на наши вопросы от~0|К сожалению, двор «Зангези~1|Сегодня в 23:30 Peach Touc~5|Также составили плейлист с~1|Представляем наших организ~6|Тайминг сегодняшней ночи в~0|Сегодня в Зангези в течени~4|(без подписи)~4|Мы начали!~5|Ворвались наDark Bloom x Д~5|Немного атмосферы с нашей`;
+
+// message id per post, aligned 1:1 with SERIES order (for clickable points -> t.me/bloomparty/{id})
+const IDSTR = "89,91,92,93,96,97,99,101,102,103,104,105,106,108,109,110,111,115,117,118,119,120,121,122,123,124,125,126,128,129,130,135,136,137,139,143,146,147,148,154,160,164,165,166,167,168,169,170,175,176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,199,206,207,208,209,212,213,215,216,217,218,219,220,221,222,225,226,227,236,244,245,246,250,251,252,253,254,255,257,258,259,260,261,262,264,265,266,267,269,270,271,272,273,274,275,282,283,285,287,289,290,291,292,293,294,295,296,297,298,299,300,301,302,303,304,305,306,307,308,309,310,311,312,313,314,316,328,329,331,332,333,334,335,336,337,338,339,340,341,342,343,344,354,355,356,358,360,362,363,364,365,366,367,368,369,370,371,372,381,382,384,385,386,387,388,389,390,392,393,394,395,396,398,399,400,402,403,405,406,407,408,409,417,418,419,420,421,422,423,424,425,426,427,428,429,430,436,438,439,441,442,443,444,445,446,447,448,449,450,451,452,453,454,455,456,457,458,459,467,469,470,473,474,475,476,477,478,479,480,482,483,484,485,486,487,488,489,490,491,492,493,494,495,496,497,498,500,501,502,503,504,505,506,507,508,509,518,519,521,522,523,524,525,527,529,531,533,534,540,543,546,548,549,550,551,552,553,554,555,557,558,559,560,561,562,563,564,565,566,567,568,576,585,586,587,588,589,590,592,594,597,598,599,600,601,602,603,604,605,606,607,608,609,610,611,612,613,614,615,616,617,618,619,620,621,625,626,627,628,629,638,639,640,641,642,643,644,645,646,648,649,650,651,653,654,655,656,662,663,664,665,666,667,668,669,670,680,687,691,700,710,711,712,713,715,716,719,721,723,724,725,728,729,732,734,735,736,737,738,739,742,747,748,749,750,751,752,753,754,755,756,757,758,760,761,762,763,764,767,770,772,773,774,775,777,778,780,783,792,793,795,796,797,799,800,801,802,804,805,808,809,810,811,812,813,814,824,825,826,828,829,830,831,832,834,835,836,837,838,839,840,842,843,844,847,848,849,850,851,852,853,854,872,881,891,892,896,899,900,901,911,912,917,918,919,920,923,924,927,928,931,932,933,934,937,938,941,942,943,952";
+
+// ---- helpers ----
+const C={0:'#ff2d78',1:'#22d3ee',2:'#a78bfa',3:'#64748b'};
+const TN={0:'фото',1:'видео',2:'текст',3:'репост'};
+const BASE=Date.UTC(2024,0,1);
+const dayToDate=(d)=>new Date(BASE+d*86400000);
+const fmtDate=(dt)=>dt.toLocaleDateString('ru-RU',{day:'2-digit',month:'short',year:'2-digit'});
+Chart.defaults.color='#8b8ba7';
+Chart.defaults.font.family="-apple-system,'Segoe UI',Roboto,sans-serif";
+const gridC='rgba(120,120,150,.12)';
+
+// crosshair factory: перпендикуляры от курсора к осям + подписи значений
+function makeCrosshair(xFmt,yFmt){return{
+  id:'crosshair',
+  afterEvent(chart,args){const e=args.event;
+    if(e.type==='mousemove'){chart.$cx=e.x;chart.$cy=e.y;args.changed=true;}
+    else if(e.type==='mouseout'){chart.$cx=null;args.changed=true;}},
+  afterDatasetsDraw(chart){
+    const x=chart.$cx,y=chart.$cy,a=chart.chartArea,ctx=chart.ctx;
+    if(x==null||x<a.left||x>a.right||y<a.top||y>a.bottom)return;
+    ctx.save();
+    ctx.strokeStyle='rgba(255,45,120,.5)';ctx.lineWidth=1;ctx.setLineDash([5,4]);
+    ctx.beginPath();ctx.moveTo(x,a.top);ctx.lineTo(x,a.bottom);
+    ctx.moveTo(a.left,y);ctx.lineTo(a.right,y);ctx.stroke();ctx.setLineDash([]);
+    ctx.font='600 11px -apple-system,sans-serif';ctx.textBaseline='middle';ctx.textAlign='center';
+    const xt=xFmt(chart,x), yt=yFmt(chart,y);
+    if(xt){const xw=ctx.measureText(xt).width+12;const xb=Math.min(Math.max(x,a.left+xw/2),a.right-xw/2);
+      ctx.fillStyle='#ff2d78';ctx.fillRect(xb-xw/2,a.top+3,xw,17);ctx.fillStyle='#fff';ctx.fillText(xt,xb,a.top+11);}
+    if(yt){const yw=ctx.measureText(yt).width+12;const yb=Math.min(Math.max(y,a.top+8.5),a.bottom-8.5);
+      ctx.fillStyle='#ff2d78';ctx.fillRect(a.left+3,yb-8.5,yw,17);ctx.fillStyle='#fff';ctx.fillText(yt,a.left+3+yw/2,yb);}
+    ctx.restore();}
+};}
+const dragBox={enabled:true,modifierKey:'shift',backgroundColor:'rgba(255,45,120,0.15)',borderColor:'#ff2d78',borderWidth:1};
+const viewsY=(c,px)=>Math.round(c.scales.y.getValueForPixel(px)).toLocaleString('ru-RU')+' просм.';
+const dateX=(c,px)=>new Date(c.scales.x.getValueForPixel(px)).toLocaleDateString('ru-RU',{day:'2-digit',month:'short',year:'2-digit'});
+const monthX=(c,px)=>{const i=Math.round(c.scales.x.getValueForPixel(px));return (c.data.labels[i]||'');};
+
+// Если библиотека не загрузилась (нет сети / просмотрщик без JS) — показать подсказку вместо пустоты
+if(typeof Chart==='undefined'){
+  document.querySelectorAll('.chartbox').forEach(e=>{e.innerHTML='<div style="color:#8b8ba7;font-size:13px;padding:24px;text-align:center">График не загрузился.<br>Откройте файл в Safari или Chrome при активном интернете.</div>';});
+}
+
+// Снимаем глобальную регистрацию зума, чтобы он не мог сломать остальные графики (важно для iOS).
+// Применяем его только локально к двум нужным графикам.
+let ZOOM=null;
+try{ if(typeof Chart!=='undefined'&&Chart.registry){ ZOOM=Chart.registry.plugins.get('zoom')||null; if(ZOOM)Chart.unregister(ZOOM); } }catch(e){ ZOOM=null; }
+
+// Безопасное построение: при ошибке (напр., зум на мобильном) повторяем без зума, чтобы график всё равно нарисовался
+function buildChart(el,cfg){
+  if(typeof Chart==='undefined'||!el) return null;
+  try{ return new Chart(el,cfg); }
+  catch(err){ console.error('chart error, retry without zoom:',err);
+    try{ const ex=Chart.getChart&&Chart.getChart(el); if(ex)ex.destroy();
+         if(cfg.plugins)cfg.plugins=cfg.plugins.filter(p=>p&&p!==ZOOM);
+         if(cfg.options&&cfg.options.plugins&&cfg.options.plugins.zoom)delete cfg.options.plugins.zoom;
+         return new Chart(el,cfg);
+    }catch(e2){ console.error('chart failed:',e2); return null; } }
+}
+
+// ---- Growth chart (интерактивный) ----
+const growth=buildChart(document.getElementById('cGrowth'),{
+  data:{labels:monthly.map(m=>m.m),
+    datasets:[
+      {type:'bar',label:'Постов в месяц',data:monthly.map(m=>m.posts),backgroundColor:'rgba(167,139,250,.35)',borderColor:'#a78bfa',borderWidth:1,yAxisID:'y1',order:2},
+      {type:'line',label:'Средние просмотры/пост',data:monthly.map(m=>m.av),borderColor:'#ff2d78',backgroundColor:'rgba(255,45,120,.1)',borderWidth:2.5,tension:.3,fill:true,pointRadius:2.5,yAxisID:'y',order:1}
+    ]},
+  plugins:[makeCrosshair(monthX,viewsY),ZOOM].filter(Boolean),
+  options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+    scales:{
+      y:{position:'left',grid:{color:gridC},title:{display:true,text:'Просмотры'}},
+      y1:{position:'right',grid:{display:false},title:{display:true,text:'Кол-во постов'}},
+      x:{grid:{display:false},ticks:{maxRotation:60,minRotation:60,font:{size:10}}}
+    },
+    plugins:{legend:{position:'top'},
+      zoom:{zoom:{wheel:{enabled:true,speed:0.05},pinch:{enabled:true},drag:dragBox,mode:'x'},
+        pan:{enabled:true,mode:'x'}}}
+  }
+});
+(function(){const b=document.getElementById('zResetG');
+  if(growth&&ZOOM){b.onclick=()=>{try{growth.resetZoom();}catch(e){}};}else{b.style.display='none';}})();
+
+// ---- topic meta ----
+const TOPN={0:'Анонс события',1:'Лайн-ап / диджеи',2:'Билеты / вход',3:'Розыгрыш / конкурс',4:'Лайв / афтер',5:'Репост партнёра',6:'Оргинфо',7:'Музыка / прочее'};
+const TOPC={0:'#ff2d78',1:'#22d3ee',2:'#fbbf24',3:'#34d399',4:'#a78bfa',5:'#f472b6',6:'#f97316',7:'#94a3b8'};
+const FMTN={0:'Фото',1:'Видео',2:'Текст',3:'Репост'};
+const FMTC={0:'#ff2d78',1:'#22d3ee',2:'#a78bfa',3:'#64748b'};
+
+// ---- Scatter (topic-aware) ----
+const TL=TLABELS.split('~').map(r=>{const i=r.indexOf('|');return{topic:+r.slice(0,i),lbl:r.slice(i+1)};});
+const IDS=IDSTR.split(',').map(Number);
+const pts=SERIES.split(';').map((r,i)=>{const[d,v,f]=r.split(',').map(Number);
+  const tl=TL[i]||{topic:7,lbl:''};
+  return{x:dayToDate(d).getTime(),y:v,fmt:f,topic:tl.topic,lbl:tl.lbl,id:IDS[i]};});
+let mode='format';
+const colorFor=(p)=>mode==='format'?FMTC[p.fmt]:TOPC[p.topic];
+const scatter=buildChart(document.getElementById('cScatter'),{
+  type:'scatter',
+  data:{datasets:[{data:pts,parsing:false,
+    pointBackgroundColor:pts.map(colorFor),pointBorderColor:pts.map(colorFor),
+    pointRadius:3,pointHoverRadius:6}]},
+  plugins:[makeCrosshair(dateX,viewsY),ZOOM].filter(Boolean),
+  options:{maintainAspectRatio:false,
+    scales:{
+      x:{type:'linear',min:BASE+88*86400000,max:BASE+922*86400000,grid:{color:gridC},
+         ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:9,font:{size:10},
+           callback:(v)=>new Date(v).toLocaleDateString('ru-RU',{month:'short',year:'2-digit'})}},
+      y:{type:'logarithmic',grid:{color:gridC},title:{display:true,text:'Просмотры (лог)'}}
+    },
+    onClick:(e,els)=>{if(els.length){const p=pts[els[0].index];if(p&&p.id)window.open('https://t.me/bloomparty/'+p.id,'_blank');}},
+    onHover:(e,els)=>{if(e.native&&e.native.target)e.native.target.style.cursor=els.length?'pointer':'default';},
+    plugins:{legend:{display:false},
+      zoom:{
+        zoom:{wheel:{enabled:true,speed:0.05},pinch:{enabled:true},drag:dragBox,mode:'xy'},
+        pan:{enabled:true,mode:'xy'},
+        limits:{x:{min:BASE+80*86400000,max:BASE+930*86400000},y:{min:40,max:25000}}
+      },
+      tooltip:{callbacks:{
+        title:(items)=>fmtDate(new Date(items[0].raw.x)),
+        label:(c)=>{const p=c.raw;const out=[`${FMTN[p.fmt]} · ${TOPN[p.topic]} · ${p.y} просм.`];
+          if(p.lbl&&p.lbl!=='(без подписи)')out.push('«'+p.lbl+'…»');
+          out.push('пост #'+p.id+' · клик — открыть в Telegram');return out;}}}}
+  }
+});
+(function(){const b=document.getElementById('zReset');
+  if(scatter&&ZOOM){b.onclick=()=>{try{scatter.resetZoom();}catch(e){}};}else{b.style.display='none';}})();
+function recolor(){if(!scatter)return;const cols=pts.map(colorFor);
+  scatter.data.datasets[0].pointBackgroundColor=cols;
+  scatter.data.datasets[0].pointBorderColor=cols;scatter.update();}
+function renderLeg(){const box=document.getElementById('scLegend');box.innerHTML='';
+  const map=mode==='format'?FMTN:TOPN, col=mode==='format'?FMTC:TOPC;
+  Object.keys(map).forEach(k=>{const s=document.createElement('span');s.className='clk';
+    s.innerHTML=`<i class="dot" style="background:${col[k]}"></i>${map[k]}`;box.appendChild(s);});}
+renderLeg();
+const bF=document.getElementById('mFormat'),bT=document.getElementById('mTopic');
+bF.onclick=()=>{mode='format';bF.classList.add('active');bT.classList.remove('active');recolor();renderLeg();};
+bT.onclick=()=>{mode='topic';bT.classList.add('active');bF.classList.remove('active');recolor();renderLeg();};
+
+// ---- Topic distribution + avg views by topic ----
+const tAgg={};for(let t=0;t<8;t++)tAgg[t]={n:0,v:0};
+pts.forEach(p=>{tAgg[p.topic].n++;tAgg[p.topic].v+=p.y;});
+const torder=[0,1,2,3,4,5,6,7];
+buildChart(document.getElementById('cTopicShare'),{
+  type:'doughnut',
+  data:{labels:torder.map(t=>TOPN[t]),
+    datasets:[{data:torder.map(t=>tAgg[t].n),backgroundColor:torder.map(t=>TOPC[t]),borderColor:'#13131d',borderWidth:2}]},
+  options:{maintainAspectRatio:false,cutout:'55%',plugins:{legend:{position:'right',labels:{font:{size:11},boxWidth:12}},
+    tooltip:{callbacks:{label:(c)=>`${c.label}: ${c.parsed} постов (${(c.parsed/495*100).toFixed(0)}%)`}}}}
+});
+const tsorted=[...torder].sort((a,b)=>(tAgg[b].v/tAgg[b].n)-(tAgg[a].v/tAgg[a].n));
+buildChart(document.getElementById('cTopicViews'),{
+  type:'bar',
+  data:{labels:tsorted.map(t=>TOPN[t]),
+    datasets:[{data:tsorted.map(t=>Math.round(tAgg[t].v/tAgg[t].n)),backgroundColor:tsorted.map(t=>TOPC[t])}]},
+  options:{maintainAspectRatio:false,indexAxis:'y',
+    scales:{x:{grid:{color:gridC},title:{display:true,text:'Средние просмотры'}},y:{grid:{display:false},ticks:{font:{size:11}}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:(c)=>`Постов: ${tAgg[tsorted[c.dataIndex]].n}`}}}}
+});
+
+// ---- Type views bar ----
+const tk=['photo','video','text','repost'];
+buildChart(document.getElementById('cTypeViews'),{
+  type:'bar',
+  data:{labels:['Фото','Видео','Текст','Репост'],
+    datasets:[{label:'Средние просмотры',data:tk.map(k=>typeStats[k].avgV),
+      backgroundColor:['#ff2d78','#22d3ee','#a78bfa','#64748b']}]},
+  options:{maintainAspectRatio:false,indexAxis:'y',
+    scales:{x:{grid:{color:gridC},title:{display:true,text:'Средние просмотры'}},y:{grid:{display:false}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:(c)=>`Постов: ${typeStats[tk[c.dataIndex]].n} · реакций/пост: ${typeStats[tk[c.dataIndex]].avgR}`}}}}
+});
+
+// ---- Type share doughnut ----
+buildChart(document.getElementById('cTypeShare'),{
+  type:'doughnut',
+  data:{labels:['Фото','Видео','Текст','Репост'],
+    datasets:[{data:tk.map(k=>typeStats[k].n),backgroundColor:['#ff2d78','#22d3ee','#a78bfa','#64748b'],borderColor:'#13131d',borderWidth:2}]},
+  options:{maintainAspectRatio:false,cutout:'58%',plugins:{legend:{position:'right'},
+    tooltip:{callbacks:{label:(c)=>`${c.label}: ${c.parsed} постов (${(c.parsed/498*100).toFixed(0)}%)`}}}}
+});
+
+// ---- ER / reactions ----
+buildChart(document.getElementById('cER'),{
+  data:{labels:monthly.map(m=>m.m),
+    datasets:[
+      {type:'bar',label:'Средние реакции/пост',data:monthly.map(m=>m.ar),backgroundColor:'rgba(52,211,153,.35)',borderColor:'#34d399',borderWidth:1,yAxisID:'y1',order:2},
+      {type:'line',label:'ER, % (реакции/просмотры)',data:monthly.map(m=>m.er),borderColor:'#fbbf24',backgroundColor:'rgba(251,191,36,.1)',borderWidth:2.5,tension:.3,pointRadius:2.5,yAxisID:'y',order:1}
+    ]},
+  options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+    scales:{
+      y:{position:'left',grid:{color:gridC},title:{display:true,text:'ER, %'}},
+      y1:{position:'right',grid:{display:false},title:{display:true,text:'Реакции/пост'}},
+      x:{grid:{display:false},ticks:{maxRotation:60,minRotation:60,font:{size:10}}}
+    },plugins:{legend:{position:'top'}}}
+});
+
+// ---- Heatmap (интерактивная) ----
+const days=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'];
+const daysS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+const hd=document.getElementById('heat');
+const tip=document.getElementById('heatTip');
+let maxC=0;heat.forEach(r=>r.forEach(v=>{if(v>maxC)maxC=v}));
+let maxA=0;HEATAVG.forEach(r=>r.forEach(v=>{if(v>maxA)maxA=v}));
+let hmode='freq';
+function cellColor(c,av){
+  if(c===0)return 'var(--panel2)';
+  if(hmode==='freq'){const a=0.12+0.88*(c/maxC);return `rgba(255,45,120,${a.toFixed(2)})`;}
+  const a=0.12+0.88*(av/maxA);return `rgba(34,211,238,${a.toFixed(2)})`;
+}
+const cells=[];
+hd.appendChild(Object.assign(document.createElement('div'),{className:'hh'}));
+for(let h=0;h<24;h++){const e=document.createElement('div');e.className='hh';e.textContent=(h%2===0)?h:'';hd.appendChild(e);}
+heat.forEach((row,di)=>{
+  const l=document.createElement('div');l.className='lbl';l.textContent=daysS[di];hd.appendChild(l);
+  row.forEach((v,h)=>{
+    const c=document.createElement('div');c.className='hc';c.style.background=cellColor(v,HEATAVG[di][h]);
+    c.dataset.d=di;c.dataset.h=h;c.dataset.c=v;c.dataset.a=HEATAVG[di][h];
+    hd.appendChild(c);cells.push(c);
+  });
+});
+const wrapEl=document.getElementById('heatWrap');
+function clearHL(){cells.forEach(x=>{x.classList.remove('hl');x.classList.remove('cur');});}
+let lastKey=null;
+hd.addEventListener('mousemove',(e)=>{
+  const c=e.target.closest('.hc');
+  if(!c){ if(lastKey!==null){clearHL();tip.style.opacity='0';lastKey=null;} return; }
+  const di=+c.dataset.d,h=+c.dataset.h,key=di*24+h;
+  if(key===lastKey)return; lastKey=key;
+  cells.forEach(x=>{x.classList.toggle('hl',(+x.dataset.d===di||+x.dataset.h===h));x.classList.remove('cur');});
+  c.classList.add('cur');
+  const cc=+c.dataset.c, aa=+c.dataset.a;
+  tip.innerHTML=`<b>${days[di]}, ${String(h).padStart(2,'0')}:00</b><br>`+
+    (cc?`${cc} ${cc===1?'пост':(cc<5?'поста':'постов')} · ср. охват ${aa.toLocaleString('ru-RU')}`:`<span class="s">постов не было</span>`);
+  const wrap=wrapEl.getBoundingClientRect(), cr=c.getBoundingClientRect();
+  tip.style.opacity='1';
+  const tw=tip.offsetWidth;
+  let left=cr.left-wrap.left+cr.width/2; left=Math.max(tw/2,Math.min(left,wrap.width-tw/2));
+  tip.style.left=left+'px';tip.style.top=(cr.top-wrap.top-8)+'px';tip.style.transform='translate(-50%,-100%)';
+});
+hd.addEventListener('mouseleave',()=>{tip.style.opacity='0';clearHL();lastKey=null;});
+function repaint(){cells.forEach(c=>{c.style.background=cellColor(+c.dataset.c,+c.dataset.a);});}
+function setLegend(){const g=document.getElementById('hLegend');
+  const grad=hmode==='freq'?'linear-gradient(90deg,rgba(255,45,120,.12),rgba(255,45,120,1))':'linear-gradient(90deg,rgba(34,211,238,.12),rgba(34,211,238,1))';
+  g.innerHTML=(hmode==='freq'?'меньше':'ниже')+`<span class="heatgrad" style="background:${grad}"></span>`+(hmode==='freq'?`больше (макс ${maxC})`:`выше (макс ${maxA.toLocaleString('ru-RU')})`);}
+const hF=document.getElementById('hFreq'),hV=document.getElementById('hViews');
+hF.onclick=()=>{hmode='freq';hF.classList.add('active');hV.classList.remove('active');repaint();setLegend();};
+hV.onclick=()=>{hmode='views';hV.classList.add('active');hF.classList.remove('active');repaint();setLegend();};
+setLegend();
+
+// ---- Top table ----
+const tb=document.getElementById('topBody');
+topPosts.forEach((p,i)=>{
+  const tr=document.createElement('tr');
+  tr.innerHTML=`<td class="num" style="color:var(--mut)">${i+1}</td>
+  <td>${p.dt.split('-').reverse().join('.')}</td>
+  <td><span class="tag t-${p.t}">${TN[{photo:0,video:1,text:2,repost:3}[p.t]]}</span></td>
+  <td class="num"><a href="https://t.me/bloomparty/${p.id}" target="_blank">${p.v.toLocaleString('ru-RU')}</a></td>
+  <td class="num">${p.r}</td>
+  <td style="color:#c8c8dc">${p.s}</td>`;
+  tb.appendChild(tr);
+});
+
+// ---- Сеть репостов ----
+const REPOSTS=[
+ {n:'KONKLAV',u:'konklav_circle',t:'org',c:17,avg:175,tot:2975,p:'апр–июн 26'},
+ {n:'ВСПИСКАХ',u:'Vspiskah',t:'media',c:15,avg:234,tot:3514,p:'май 24 – июл 26'},
+ {n:'Asylum',u:'asylummoscow',t:'org',c:9,avg:256,tot:2308,p:'окт 25 – янв 26'},
+ {n:'COMMUNITY CULTURE',u:'communitymoscow',t:'org',c:2,avg:286,tot:571,p:'июл 25'},
+ {n:'В углу у колонки',u:'dancingalone',t:'media',c:2,avg:149,tot:297,p:'мар–июл 26'},
+ {n:'РАУМ ПИР',u:'raumpir',t:'org',c:1,avg:427,tot:427,p:'янв 26'},
+ {n:'Go китч! Москва',u:'go_kitsch',t:'media',c:1,avg:400,tot:400,p:'фев 26'},
+ {n:'DAILY DVIZH',u:'dailydvizh',t:'media',c:1,avg:317,tot:317,p:'фев 26'},
+ {n:'Nikita Pikul',u:'pikulmiami',t:'artist',c:1,avg:290,tot:290,p:'фев 25'},
+ {n:'Дневник иллюзиониста',u:'diary_illusionist',t:'media',c:1,avg:289,tot:289,p:'янв 25'},
+ {n:'stöb / стёб',u:'stobsound',t:'org',c:1,avg:288,tot:288,p:'мар 26'},
+ {n:'AGATA DJ',u:'AgataAgataAgata',t:'artist',c:1,avg:278,tot:278,p:'апр 24'},
+ {n:'lucid jucid',u:'lucid_jucid',t:'artist',c:1,avg:266,tot:266,p:'июн 24'},
+ {n:'Ira · Peach Touch',u:'ipeachtouch',t:'artist',c:1,avg:261,tot:261,p:'апр 24'},
+ {n:'ТУСОВОЧНЫЙ МАСТ',u:'partymust',t:'media',c:1,avg:259,tot:259,p:'авг 25'},
+ {n:'Feel Gainsbourg',u:'Obskob',t:'artist',c:1,avg:257,tot:257,p:'июн 24'},
+ {n:'SABOTAGE',u:'sabotage_moscow',t:'org',c:1,avg:228,tot:228,p:'апр 26'},
+ {n:'UMBRA',u:'umbramoscow',t:'org',c:1,avg:191,tot:191,p:'дек 25'},
+ {n:'!N DANCE WE TRUST',u:'indancewetrust',t:'media',c:1,avg:167,tot:167,p:'апр 26'},
+ {n:'Кабинет Мемолога',u:'kabinet_memologa',t:'media',c:1,avg:155,tot:155,p:'ноя 25'},
+ {n:'DiskoNoir',u:'diskonoir',t:'org',c:1,avg:111,tot:111,p:'июл 26'}
+];
+const RTN={org:'Ко-организатор',media:'Медиа / афиша',artist:'Артист'};
+const RTC={org:'#ff2d78',media:'#22d3ee',artist:'#a78bfa'};
+// bar: топ по числу репостов
+const rtop=REPOSTS.slice(0,10);
+buildChart(document.getElementById('cReposts'),{
+  type:'bar',
+  data:{labels:rtop.map(r=>r.n),datasets:[{data:rtop.map(r=>r.c),backgroundColor:rtop.map(r=>RTC[r.t])}]},
+  options:{maintainAspectRatio:false,indexAxis:'y',
+    scales:{x:{grid:{color:gridC},title:{display:true,text:'Репостов'},ticks:{precision:0}},y:{grid:{display:false},ticks:{font:{size:11}}}},
+    plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:(c)=>`${RTN[rtop[c.dataIndex].t]} · ср. охват ${rtop[c.dataIndex].avg}`}}}}
+});
+// doughnut: репосты по типам
+const rt={org:0,media:0,artist:0};REPOSTS.forEach(r=>rt[r.t]+=r.c);
+buildChart(document.getElementById('cRepostType'),{
+  type:'doughnut',
+  data:{labels:['Ко-организаторы','Медиа / афиша','Артисты'],
+    datasets:[{data:[rt.org,rt.media,rt.artist],backgroundColor:[RTC.org,RTC.media,RTC.artist],borderColor:'#13131d',borderWidth:2}]},
+  options:{maintainAspectRatio:false,cutout:'55%',plugins:{legend:{position:'right',labels:{font:{size:11},boxWidth:12}},
+    tooltip:{callbacks:{label:(c)=>`${c.label}: ${c.parsed} репостов`}}}}
+});
+// таблица
+const rb=document.getElementById('repBody');
+REPOSTS.forEach(r=>{const tr=document.createElement('tr');
+  tr.innerHTML=`<td><a href="https://t.me/${r.u}" target="_blank">${r.n}</a></td>
+  <td><span class="tag t-${r.t}">${RTN[r.t]}</span></td>
+  <td class="num">${r.c}</td>
+  <td class="num">${r.avg.toLocaleString('ru-RU')}</td>
+  <td class="num">${r.tot.toLocaleString('ru-RU')}</td>
+  <td style="color:var(--mut)">${r.p}</td>`;
+  rb.appendChild(tr);});
+
+// ================= ВЕЧЕРИНКИ =================
+// rev/cost/profit — ПОЛНЫЕ по событию; brev/bcost/bp — доля Bloom (для соло = полным)
+const PARTIES=[
+ {lab:'15.02.25 Powerhouse',venue:'Powerhouse',name:'Track ID pls! (донат-вход)',type:'solo',g:100,ge:1,rev:88943,cost:93374,profit:-4431,brev:88943,bcost:93374,bp:-4431},
+ {lab:'15.03.25 Noor',venue:'Noor bar',name:'Bloom',type:'solo',g:60,ge:1,rev:16100,cost:8500,profit:7600,brev:16100,bcost:8500,bp:7600},
+ {lab:'02.05.25 Жёлтый Дом',venue:'Жёлтый Дом',name:'B-day',type:'solo',g:70,ge:1,rev:15600,cost:0,profit:15600,brev:15600,bcost:0,bp:15600,free:1},
+ {lab:'29.06.25 Saga',venue:'Saga Bar',name:'Coffee Rave',type:'solo',g:30,ge:1,rev:0,cost:6500,profit:-6500,brev:0,bcost:6500,bp:-6500,free:1},
+ {lab:'25.07.25 Community',venue:'Community',name:'Bloom (10-я, юбилейная)',type:'solo',g:130,ge:0,rev:134203,cost:137670,profit:-3467,brev:134203,bcost:137670,bp:-3467},
+ {lab:'22.08.25 RNDM',venue:'RNDM',name:'Dark Bloom',type:'solo',g:217,ge:0,rev:154838,cost:100758,profit:54080,brev:154838,bcost:100758,bp:54080},
+ {lab:'14.11.25 DEX',venue:'DEX',name:'× Asylum × DiscoNoir',type:'collab',g:627,ge:0,rev:855637,cost:650061,profit:205576,brev:285212,bcost:216687,bp:68525,bar:1089350,barcheck:1737},
+ {lab:'19.12.25 НПО',venue:'НПО',name:'× Umbra (50/50)',type:'collab',g:217,ge:0,rev:164752,cost:148245,profit:16507,brev:82376,bcost:74122,bp:8254},
+ {lab:'13.02.26 Fabula',venue:'Fabula HQ',name:'Dark Bloom',type:'solo',g:272,ge:1,rev:237530,cost:353962,profit:-116432,brev:237530,bcost:353962,bp:-116432},
+ {lab:'20.03.26 НПО',venue:'НПО',name:'Bloom',type:'solo',g:179,ge:0,rev:198430,cost:221313,profit:-22883,brev:198430,bcost:221313,bp:-22883},
+ {lab:'17.04.26 Шизич',venue:'Шизич',name:'B-day (2 года)',type:'solo',g:100,ge:1,rev:35500,cost:76512,profit:-41012,brev:35500,bcost:76512,bp:-41012},
+ {lab:'16.05.26 DEX · Konklav',venue:'DEX',name:'KONKLAV (5 промо)',type:'collab',g:null,ge:0,rev:1089180,cost:1010670,profit:78510,brev:105800,bcost:105800,bp:0,ledby:'DEKADANCE'},
+ {lab:'27.06.26 КИЦ',venue:'КИЦ',name:'Bloom + кинопоказ',type:'solo',g:60,ge:1,rev:0,cost:0,profit:0,brev:0,bcost:0,bp:0,free:1},
+ {lab:'04.07.26 Зангези',venue:'Зангези',name:'× DiscoNoir × Демоны',type:'collab',g:207,ge:0,rev:137240,cost:69731,profit:67509,brev:45747,bcost:45747,bp:0}
+];
+// события 2024 года — реконструированы по анонсам в Telegram, финансово не учитывались
+const HIST2024=[
+ {d:'28.04.24',name:'Первая вечеринка',venue:'Myst',type:'solo'},
+ {d:'08.06.24',name:'Bloom',venue:'Myst',type:'solo'},
+ {d:'18.10.24',name:'Bloom · Кухня',venue:'Noor bar',type:'solo'},
+ {d:'20.12.24',name:'Bloom',venue:'Noor bar',type:'solo'}
+];
+const PROMOSETS={ // код: переходы, оплаты
+ '20.03':[
+  {c:'BLOOMS',cl:30,pd:16},{c:'DAILY DVIZH',cl:30,pd:5},{c:'EVIDANCE',cl:23,pd:4},{c:'MOONOTON',cl:12,pd:2},
+  {c:'INDANCEWETRUST',cl:10,pd:2},{c:'OVERTUNE',cl:7,pd:1},{c:'BRANCH',cl:7,pd:1},{c:'DISKONOIR',cl:3,pd:1},
+  {c:'TUSOVKI',cl:12,pd:0},{c:'SPRING',cl:9,pd:0},{c:'DANCINGALONE',cl:8,pd:0},{c:'HIMADE',cl:7,pd:0}],
+ '04.07':[
+  {c:'LUTANINA',cl:36,pd:6},{c:'DKTN',cl:28,pd:5},{c:'MONOWAVE',cl:22,pd:4},{c:'EVIDANCE',cl:29,pd:2},
+  {c:'VOLCHOK',cl:27,pd:2},{c:'SMIRNOV',cl:4,pd:2},{c:'YABLOCHKO',cl:16,pd:0},{c:'ALFAJOVE',cl:9,pd:0},
+  {c:'NIKITAPIKUL',cl:8,pd:0},{c:'BULGAKOV',cl:6,pd:0},{c:'PROMISE.DIMA',cl:3,pd:0}]
+};
+let promoKey='20.03', promoChart=null;
+const rub=(v)=>v==null?'—':v.toLocaleString('ru-RU')+' ₽';
+let partiesBuilt=false;
+function buildParties(){
+  if(partiesBuilt)return; partiesBuilt=true;
+  const labs=PARTIES.map(p=>p.lab);
+  const profColor=(v)=>v==null?'#334155':(v>=0?'#34d399':'#ff2d78');
+  // P&L с переключателем доля Bloom / полный оборот
+  let plMode='bloom', plChart=null;
+  function drawPL(){
+    const rr=p=>plMode==='full'?p.rev:p.brev, cc=p=>plMode==='full'?p.cost:p.bcost, pp=p=>plMode==='full'?p.profit:p.bp;
+    if(plChart&&plChart.destroy)plChart.destroy();
+    plChart=buildChart(document.getElementById('pPL'),{
+      data:{labels:labs,datasets:[
+        {type:'bar',label:'Выручка',data:PARTIES.map(rr),backgroundColor:'rgba(34,211,238,.75)'},
+        {type:'bar',label:'Расходы',data:PARTIES.map(cc),backgroundColor:'rgba(148,163,184,.55)'},
+        {type:'bar',label:'Прибыль',data:PARTIES.map(pp),backgroundColor:PARTIES.map(p=>profColor(pp(p)))}
+      ]},
+      options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+        scales:{y:{grid:{color:gridC},ticks:{callback:v=>(v/1000)+'к'}},x:{grid:{display:false},ticks:{font:{size:10},maxRotation:60,minRotation:60}}},
+        plugins:{legend:{position:'top'},tooltip:{callbacks:{label:c=>`${c.dataset.label}: ${rub(c.parsed.y)}`}}}}
+    });
+  }
+  drawPL();
+  const plF=document.getElementById('plFull'),plB=document.getElementById('plBloom');
+  if(plF&&plB){
+    plB.onclick=()=>{plMode='bloom';plB.classList.add('active');plF.classList.remove('active');drawPL();};
+    plF.onclick=()=>{plMode='full';plF.classList.add('active');plB.classList.remove('active');drawPL();};
+  }
+  // Гости + медиана
+  const gP=PARTIES.filter(p=>p.g!=null);
+  buildChart(document.getElementById('pGuests'),{
+    data:{labels:gP.map(p=>p.lab),datasets:[
+      {type:'bar',label:'Гостей',data:gP.map(p=>p.g),backgroundColor:gP.map(p=>p.type==='collab'?'#a78bfa':'#22d3ee')},
+      {type:'line',label:'Медиана 130',data:gP.map(()=>130),borderColor:'#fbbf24',borderDash:[5,4],borderWidth:1.5,pointRadius:0}
+    ]},
+    options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC},title:{display:true,text:'Гостей'}},x:{grid:{display:false},ticks:{font:{size:9},maxRotation:60,minRotation:60}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>gP[c.dataIndex].ge?'(оценка)':''}}}}
+  });
+  // Прибыль: полная по событию + доля Bloom
+  const pP=PARTIES.filter(p=>p.bp!=null);
+  buildChart(document.getElementById('pProfit'),{
+    data:{labels:pP.map(p=>p.lab),datasets:[
+      {type:'bar',label:'Прибыль события',data:pP.map(p=>p.profit),backgroundColor:'rgba(148,163,184,.5)'},
+      {type:'bar',label:'Доля Bloom',data:pP.map(p=>p.bp),backgroundColor:pP.map(p=>profColor(p.bp))}
+    ]},
+    options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC},ticks:{callback:v=>(v/1000)+'к'}},x:{grid:{display:false},ticks:{font:{size:9},maxRotation:60,minRotation:60}}},
+      plugins:{legend:{position:'top'},tooltip:{callbacks:{label:c=>c.dataset.label+': '+rub(c.parsed.y)}}}}
+  });
+  // Средний чек (без фри-событий; для коллабов это доля Bloom)
+  const ck=PARTIES.filter(p=>p.rev&&p.g&&!p.free);
+  buildChart(document.getElementById('pCheck'),{
+    type:'bar',
+    data:{labels:ck.map(p=>p.lab),datasets:[{data:ck.map(p=>Math.round(p.rev/p.g)),backgroundColor:ck.map(p=>p.type==='collab'?'#a78bfa':'#ff2d78')}]},
+    options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC},title:{display:true,text:'₽ / гость'}},x:{grid:{display:false},ticks:{font:{size:9},maxRotation:60,minRotation:60}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>rub(c.parsed.y)}}}}
+  });
+  // Площадки
+  const vp={};PARTIES.forEach(p=>{if(p.bp!=null){(vp[p.venue]=vp[p.venue]||[]).push(p.bp);}});
+  const vk=Object.keys(vp).sort((a,b)=>(vp[b].reduce((s,x)=>s+x,0)/vp[b].length)-(vp[a].reduce((s,x)=>s+x,0)/vp[a].length));
+  const vavg=vk.map(v=>Math.round(vp[v].reduce((s,x)=>s+x,0)/vp[v].length));
+  buildChart(document.getElementById('pVenue'),{
+    type:'bar',
+    data:{labels:vk,datasets:[{data:vavg,backgroundColor:vavg.map(v=>v>=0?'#34d399':'#ff2d78')}]},
+    options:{maintainAspectRatio:false,indexAxis:'y',scales:{x:{grid:{color:gridC},ticks:{callback:v=>(v/1000)+'к'}},y:{grid:{display:false},ticks:{font:{size:11}}}},
+      plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>`ср. прибыль ${rub(c.parsed.x)} (${vp[vk[c.dataIndex]].length} соб.)`}}}}
+  });
+  // Промокоды (переключаемо между событиями)
+  function drawPromo(){
+    const D=PROMOSETS[promoKey];
+    if(promoChart&&promoChart.destroy){promoChart.destroy();}
+    promoChart=buildChart(document.getElementById('pPromo'),{
+      data:{labels:D.map(p=>p.c),datasets:[
+        {type:'bar',label:'Переходы',data:D.map(p=>p.cl),backgroundColor:'rgba(148,163,184,.5)'},
+        {type:'bar',label:'Оплачено билетов',data:D.map(p=>p.pd),backgroundColor:'#34d399'}
+      ]},
+      options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC}},x:{grid:{display:false},ticks:{font:{size:9},maxRotation:60,minRotation:60}}},
+        plugins:{legend:{position:'top'},tooltip:{callbacks:{afterLabel:c=>c.datasetIndex===1&&D[c.dataIndex].cl?`конверсия ${Math.round(D[c.dataIndex].pd/D[c.dataIndex].cl*100)}%`:''}}}}
+    });
+  }
+  drawPromo();
+  const pmA=document.getElementById('pmA'),pmB=document.getElementById('pmB');
+  if(pmA&&pmB){
+    pmA.onclick=()=>{promoKey='20.03';pmA.classList.add('active');pmB.classList.remove('active');drawPromo();};
+    pmB.onclick=()=>{promoKey='04.07';pmB.classList.add('active');pmA.classList.remove('active');drawPromo();};
+  }
+  // Таблица
+  const pb=document.getElementById('partyBody');
+  HIST2024.forEach(p=>{const tr=document.createElement('tr');tr.style.opacity='.55';
+    tr.innerHTML=`<td>${p.d}</td><td>${p.name}</td><td>${p.venue}</td>
+      <td><span class="tag ${p.type==='collab'?'t-media':'t-photo'}">${p.type==='collab'?'коллаб':'соло'}</span></td>
+      <td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td>`;
+    pb.appendChild(tr);});
+  PARTIES.forEach(p=>{const tr=document.createElement('tr');
+    const pc=p.profit==null?'':(p.profit>=0?'pos':'neg');
+    const bc=p.bp==null?'':(p.bp>=0?'pos':'neg');
+    tr.innerHTML=`<td>${p.lab.split(' ')[0]}</td><td>${p.name}</td><td>${p.venue}</td>
+      <td><span class="tag ${p.type==='collab'?'t-media':'t-photo'}">${p.type==='collab'?'коллаб':'соло'}</span></td>
+      <td class="num">${p.g==null?'—':(p.ge?'~':'')+p.g}</td>
+      <td class="num">${rub(p.rev)}</td><td class="num">${rub(p.cost)}</td>
+      <td class="num ${pc}">${rub(p.profit)}</td>
+      <td class="num ${bc}">${p.type==='collab'?rub(p.bp):'='}</td>`;
+    pb.appendChild(tr);});
+}
+
+// ================= INSTAGRAM =================
+const IGMONTH=[{m:"2024-08",posts:22,al:12,ac:1.1,er:3.13,av:869},{m:"2024-09",posts:1,al:11,ac:2,er:3.01,av:0},{m:"2024-10",posts:3,al:22,ac:1.7,er:5.4,av:765},{m:"2024-12",posts:3,al:16,ac:1.3,er:4.09,av:696},{m:"2025-01",posts:2,al:40,ac:0.5,er:9.38,av:2051},{m:"2025-02",posts:7,al:28,ac:2.1,er:7.04,av:977},{m:"2025-03",posts:4,al:30,ac:0.5,er:7.12,av:286},{m:"2025-04",posts:2,al:31,ac:1.5,er:7.52,av:0},{m:"2025-05",posts:2,al:31,ac:5.5,er:8.33,av:0},{m:"2025-06",posts:1,al:71,ac:8,er:18.29,av:6562},{m:"2025-07",posts:4,al:60,ac:4.8,er:15.05,av:9130},{m:"2025-08",posts:6,al:32,ac:5.2,er:8.6,av:3143},{m:"2025-09",posts:6,al:106,ac:15.3,er:28.13,av:21201},{m:"2025-10",posts:2,al:70,ac:6.5,er:17.59,av:1499},{m:"2025-11",posts:13,al:80,ac:17.3,er:22.56,av:2851},{m:"2025-12",posts:9,al:72,ac:7.4,er:18.29,av:10949},{m:"2026-01",posts:5,al:75,ac:10.8,er:19.95,av:7492},{m:"2026-02",posts:12,al:249,ac:8.3,er:59.61,av:1991},{m:"2026-03",posts:11,al:69,ac:6.6,er:17.49,av:3363},{m:"2026-04",posts:12,al:127,ac:13,er:32.37,av:16874},{m:"2026-05",posts:6,al:115,ac:9,er:28.67,av:7955},{m:"2026-06",posts:7,al:89,ac:15.6,er:24.24,av:5081},{m:"2026-07",posts:6,al:70,ac:8.2,er:18.17,av:7420}];
+const IGTYPES={photo:35,carousel:41,reel:70,video:0};
+const IGTYPESTATS={photo:{n:35,al:59,ac:5.5},carousel:{n:41,al:106,ac:5.5},reel:{n:70,al:69,ac:10,av:4481},video:{n:0,al:0,ac:0}};
+const IGHEAT=[[1,0,0,0,0,0,0,0,0,0,0,0,1,3,1,0,2,2,2,3,3,2,0,0],[1,0,0,0,0,0,0,0,0,0,1,2,0,0,4,6,2,1,0,3,6,1,2,0],[6,5,0,0,0,0,0,0,0,0,0,0,3,4,1,5,2,2,6,4,1,0,0,0],[0,0,1,0,0,0,0,0,0,0,1,3,2,0,0,2,7,4,3,3,7,1,0,0],[0,0,0,0,0,0,0,0,0,1,0,1,2,0,2,1,3,1,2,1,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,2,0,1,1,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1,0,1,0,0]];
+const IGHEATAVG=[[41,0,0,0,0,0,0,0,0,0,0,0,62,55,37,0,111,66,43,80,163,138,0,0],[2,0,0,0,0,0,0,0,0,0,38,83,0,0,48,49,97,96,0,100,124,2282,192,0],[2,3,0,0,0,0,0,0,0,0,0,0,49,76,7,30,47,45,107,68,25,0,0,0],[0,0,86,0,0,0,0,0,0,0,108,108,136,0,0,103,75,48,31,90,130,139,0,0],[0,0,0,0,0,0,0,0,0,109,0,11,31,0,68,27,48,52,46,48,32,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,67,6,0,47,0,51,33,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,72,0,0,0,0,0,22,0,10,0,0]];
+const IGTOP=[{code:"DUlnEAtiG_n",dt:"2026-02-10",l:2263,c:19,v:0,t:"carousel",s:"Поле чудес 13.02 @fabula_hq — анонс Dark Bloom в Fabula"},{code:"DXZ6ORuEyQi",dt:"2026-04-21",l:326,c:56,v:47611,t:"reel",s:"КОНКЛАВ | DEX | 16 мая — техно-фестиваль"},{code:"DZLAhgCslD0",dt:"2026-06-04",l:286,c:53,v:11143,t:"reel",s:"konklav 16.05 (съёмка @boldyrevi)"},{code:"DO_Vxw_DJKE",dt:"2025-09-24",l:262,c:43,v:36398,t:"reel",s:"14 ноября Asylum × Bloom × DiskoNoir"},{code:"DXryGKpDHbP",dt:"2026-04-28",l:280,c:17,v:20175,t:"reel",s:"КОНКЛАВ | DEX | 16 мая — анонс"},{code:"DQtTO2MDVqM",dt:"2025-11-06",l:112,c:157,v:9785,t:"reel",s:"Розыгрыш ВОЛЧОК × Asylum × Bloom × DiskoNoir"},{code:"DRfKzaPDTS4",dt:"2025-11-25",l:202,c:17,v:4948,t:"reel",s:"Афтермуви Asylum × Bloom × DiskoNoir"},{code:"DT0mtm4DRL7",dt:"2026-01-22",l:191,c:28,v:0,t:"photo",s:"13 февраля Dark Bloom в FABULA HQ"},{code:"DWzNTqNjUoG",dt:"2026-04-06",l:166,c:30,v:19967,t:"reel",s:"Bloom празднует двухлетие в Шизиче, 17 апреля"},{code:"DXL-mOuDTzz",dt:"2026-04-16",l:186,c:2,v:0,t:"carousel",s:"Интервью Julia Karma к 17 апреля"},{code:"DX7Gsj_KTY0",dt:"2026-05-04",l:169,c:11,v:11948,t:"reel",s:"FACE2FACE — медиум-сцена"},{code:"DZ5VdK4NBKq",dt:"2026-06-22",l:156,c:15,v:0,t:"photo",s:"4 июля — Dark Bloom × Демоны грусти × DiskoNoir в Зангези"}];
+const IGREELS=[{code:"DXZ6ORuEyQi",dt:"2026-04-21",v:47611,l:326,c:56},{code:"DO_Vxw_DJKE",dt:"2025-09-24",v:36398,l:262,c:43},{code:"DXryGKpDHbP",dt:"2026-04-28",v:20175,l:280,c:17},{code:"DWzNTqNjUoG",dt:"2026-04-06",v:19967,l:166,c:30},{code:"Dakq9c5s2Mr",dt:"2026-07-09",v:13587,l:152,c:18},{code:"DX7Gsj_KTY0",dt:"2026-05-04",v:11948,l:169,c:11},{code:"DZLAhgCslD0",dt:"2026-06-04",v:11143,l:286,c:53},{code:"DR2eJ5mDQO_",dt:"2025-12-04",v:10949,l:123,c:16},{code:"C_LlEL8N6Jh",dt:"2024-08-27",v:10076,l:148,c:15},{code:"DQtTO2MDVqM",dt:"2025-11-06",v:9785,l:112,c:157}];
+const IGSERIES="232,2,0,0;233,1,0,0;233,1,2,70;233,2,0,0;233,2,2,79;233,1,2,89;233,2,2,82;233,1,0,0;233,2,2,89;233,1,2,58;233,3,2,89;233,4,2,107;233,7,1,0;234,42,0,0;235,11,2,165;237,6,2,217;239,6,2,278;240,9,2,188;240,163,2,10076;241,4,2,330;242,16,2,1116;242,11,1,0;247,13,1,0;284,34,0,0;290,11,2,186;303,25,2,1344;351,32,0,0;353,8,2,503;353,13,2,888;395,38,2,2269;395,43,2,1832;402,12,2,547;403,18,1,0;407,62,0,0;407,11,2,150;408,12,2,190;410,79,2,3022;422,19,1,0;436,41,0,0;437,7,2,286;441,41,1,0;444,34,1,0;485,52,0,0;486,13,0,0;487,42,0,0;492,30,1,0;540,79,2,6562;564,69,0,0;568,66,2,9130;571,95,1,0;577,30,1,0;591,71,2,8327;593,18,2,812;596,37,2,1100;598,33,2,5854;600,16,2,475;607,48,2,2290;611,28,1,0;617,99,2,6003;619,86,1,0;619,108,1,0;628,103,1,0;633,305,2,36398;667,102,2,1948;669,50,2,1050;671,51,2,1546;673,46,2,718;675,43,2,1169;675,269,2,9785;676,92,2,3353;677,61,2,997;679,72,2,1777;680,126,2,1801;682,100,2,2419;683,109,0,0;691,52,1,0;695,219,2,4948;698,27,1,0;703,55,1,0;703,100,1,0;704,139,2,10949;706,35,1,0;709,96,1,0;710,45,0,0;711,33,0,0;715,123,0,0;723,85,1,0;734,67,0,0;737,19,1,0;753,219,0,0;760,93,2,7492;761,33,1,0;765,105,2,2344;768,46,2,3029;769,58,0,0;771,40,0,0;771,164,2,2177;771,38,0,0;772,2282,1,0;773,56,2,1158;775,73,2,1578;778,93,1,0;781,83,1,0;789,52,2,1662;799,153,1,0;801,55,0,0;802,55,1,0;803,31,0,0;805,10,1,0;806,27,0,0;807,107,0,0;808,167,2,3363;809,155,0,0;809,37,0,0;813,34,1,0;823,167,2,5896;827,196,2,19967;828,25,1,0;829,68,2,1286;830,73,1,0;833,22,0,0;836,85,0,0;837,188,1,0;837,135,2,6306;842,382,2,47611;844,40,1,0;849,297,2,20175;855,129,0,0;855,180,2,11948;857,83,0,0;863,108,2,3961;865,74,0,0;877,169,1,0;886,339,2,11143;892,25,2,1815;899,45,2,2285;904,171,0,0;906,34,1,0;907,28,1,0;912,91,1,0;913,164,0,0;914,39,1,0;914,33,2,1253;915,32,1,0;916,33,1,0;921,170,2,13587";
+const IGCODES="C-3g8wcNrox,C-5zZckNiVm,C-6De4htNdh,C-6Eif4t6Ei,C-6En6zt0CH,C-6ExLqtpxc,C-6E5RmtwKW,C-6F8AltIE4,C-6GEZ0tCxr,C-6GMvGN0rx,C-6GZBstDqv,C-6GijyNrvV,C-6HAU2tcgq,C-7sY2Fton0,C--WuKqNzxA,C_DTldHtush,C_Ivw7-NL6i,C_LERLqNKq9,C_LlEL8N6Jh,C_OGIxctVPq,C_QbwM0tW6X,C_SbUR6tzbV,C_dJUtVtaDf,DA8nX2Rt04J,DBLzeVIiXHP,DBtLrhHte0A,DDos7UlNrAg,DDuGMmLNU6p,DDwPHKpNBpe,DFaSFGJtj_l,DFcU85sItcc,DFsmGzoNtwM,DFvHMzhtgus,DF4wQC3NW4o,DF48KiBNshk,DF8O51ntGdL,DGA8LhUNkGd,DGfxb68NgMw,DHDtcUwtAOU,DHGSGmGN7LB,DHRllsTCIDR,DHYAhYjNCoA,DJB65j8tNZ3,DJEU9UhtcVh,DJHcZJ5tVXj,DJUCAXrNFJU,DLQLOzfNfPo,DMNoduRNUau,DMZ0CDHto0h,DMf7q-0NhCc,DMughquNzYd,DNTNxWXNrpF,DNYLgVIN2s6,DNftisvtpy_,DNlW36DNwmZ,DNpx31Pt_ig,DN8eSoAjRAW,DOG4_SSjbQc,DOX_BU9jScK,DOcKbwiDMz1,DOdEoSLDXFl,DOyFYBGgk25,DO_Vxw_DJKE,DQWvUyAjU3y,DQbvSyvDVT3,DQhMnqyje8u,DQmU1unjeAu,DQq8hJgjewl,DQtTO2MDVqM,DQt5r60DU7u,DQwpOFFDZkZ,DQ1TNw5jbVT,DQ4QUZtDV92,DQ9h8K0jfv-,DRBwoyijcNH,DRUjthXDIPW,DRfKzaPDTS4,DRmYtNZjS1h,DRzdzS5jXIJ,DRzo_y0jdYd,DR2eJ5mDQO_,DR7F_hjDb7T,DSC8eOZDEBr,DSFV1_EjZWP,DSIcsPnjRMq,DSR9QB9DU4p,DSnPH9-jUPq,DTC22_ljfV3,DTKrpODjd0_,DT0mtm4DRL7,DUGHRFJDVC_,DUIiXpcjVJW,DUS3i7CjRF0,DUaUxywDZch,DUdYxlWjUol,DUivswbjY_X,DUi5uU7DRzv,DUkc2GBDRnQ,DUlnEAtiG_n,DUn5UCNDRIN,DUsutKZDQmN,DU0hfWUDbBR,DU7y9wtjQN0,DVQyeymjY65,DVq_iaqF-ly,DVvtReljZzy,DVytmvjjc4U,DV1CpRwjb4c,DV6jJDujbjf,DV84stMDXsr,DV_giojDWCd,DWCEcD4jXpD,DWEQpv-jdGE,DWEtslHjbTP,DWO6DqDDScu,DWosqsLjPga,DWzNTqNjUoG,DW1sSuAjfiM,DW4MSLhjS7L,DW6i33tDSGj,DXCbqNyjXg5,DXJjNhIjTmc,DXL-mOuDTzz,DXM4sjsjElJ,DXZ6ORuEyQi,DXebWOFjTLq,DXryGKpDHbP,DX6ys08jOGV,DX7Gsj_KTY0,DX_dmzODNWd,DYPuNmGqNIT,DYUzPdvMI93,DYzRRYkDV32,DZLAhgCslD0,DZacH-IiCKA,DZr8s1UtaSO,DZ5VdK4NBKq,DZ-PdXVjapp,DaA_U3BDSjC,DaNg3VEjfA8,DaPx-NrtW6G,DaSs-DaDTV7,DaS5Et3oKfI,DaVrm1RjGKb,DaYNelADSrC,Dakq9c5s2Mr".split(',');
+
+// универсальная тепловая карта
+function buildHeat(P,HC,HA){
+  const days=['Понедельник','Вторник','Среда','Четверг','Пятница','Суббота','Воскресенье'],daysS=['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+  const hd=document.getElementById(P+'Heat'),tip=document.getElementById(P+'HeatTip'),wrapEl=document.getElementById(P+'HeatWrap');
+  if(!hd)return;
+  let maxC=0;HC.forEach(r=>r.forEach(v=>{if(v>maxC)maxC=v}));let maxA=0;HA.forEach(r=>r.forEach(v=>{if(v>maxA)maxA=v}));
+  let mode='freq';
+  const col=(c,av)=>c===0?'var(--panel2)':(mode==='freq'?`rgba(255,45,120,${(0.12+0.88*c/maxC).toFixed(2)})`:`rgba(34,211,238,${(0.12+0.88*av/(maxA||1)).toFixed(2)})`);
+  const cells=[];
+  hd.appendChild(Object.assign(document.createElement('div'),{className:'hh'}));
+  for(let h=0;h<24;h++){const e=document.createElement('div');e.className='hh';e.textContent=(h%2===0)?h:'';hd.appendChild(e);}
+  HC.forEach((row,di)=>{const l=document.createElement('div');l.className='lbl';l.textContent=daysS[di];hd.appendChild(l);
+    row.forEach((v,h)=>{const c=document.createElement('div');c.className='hc';c.style.background=col(v,HA[di][h]);c.dataset.d=di;c.dataset.h=h;c.dataset.c=v;c.dataset.a=HA[di][h];hd.appendChild(c);cells.push(c);});});
+  function clr(){cells.forEach(x=>x.classList.remove('hl','cur'));}
+  let last=null;
+  hd.addEventListener('mousemove',e=>{const c=e.target.closest('.hc');if(!c){if(last!=null){clr();tip.style.opacity='0';last=null;}return;}
+    const di=+c.dataset.d,h=+c.dataset.h,key=di*24+h;if(key===last)return;last=key;
+    cells.forEach(x=>{x.classList.toggle('hl',(+x.dataset.d===di||+x.dataset.h===h));x.classList.remove('cur');});c.classList.add('cur');
+    const cc=+c.dataset.c,aa=+c.dataset.a;
+    tip.innerHTML=`<b>${days[di]}, ${String(h).padStart(2,'0')}:00</b><br>`+(cc?`${cc} ${cc===1?'пост':(cc<5?'поста':'постов')} · ср. вовл. ${aa.toLocaleString('ru-RU')}`:`<span class="s">постов не было</span>`);
+    const wrap=wrapEl.getBoundingClientRect(),cr=c.getBoundingClientRect();tip.style.opacity='1';const tw=tip.offsetWidth;
+    let left=cr.left-wrap.left+cr.width/2;left=Math.max(tw/2,Math.min(left,wrap.width-tw/2));
+    tip.style.left=left+'px';tip.style.top=(cr.top-wrap.top-8)+'px';tip.style.transform='translate(-50%,-100%)';});
+  hd.addEventListener('mouseleave',()=>{tip.style.opacity='0';clr();last=null;});
+  function repaint(){cells.forEach(c=>c.style.background=col(+c.dataset.c,+c.dataset.a));}
+  function leg(){const g=document.getElementById(P+'HLegend');const grad=mode==='freq'?'linear-gradient(90deg,rgba(255,45,120,.12),rgba(255,45,120,1))':'linear-gradient(90deg,rgba(34,211,238,.12),rgba(34,211,238,1))';g.innerHTML=(mode==='freq'?'меньше':'ниже')+`<span class="heatgrad" style="background:${grad}"></span>`+(mode==='freq'?`больше (макс ${maxC})`:`выше (макс ${maxA.toLocaleString('ru-RU')})`);}
+  const hF=document.getElementById(P+'HFreq'),hV=document.getElementById(P+'HViews');
+  hF.onclick=()=>{mode='freq';hF.classList.add('active');hV.classList.remove('active');repaint();leg();};
+  hV.onclick=()=>{mode='views';hV.classList.add('active');hF.classList.remove('active');repaint();leg();};
+  leg();
+}
+
+let igBuilt=false;
+function buildInstagram(){
+  if(igBuilt)return; igBuilt=true;
+  const TN2={0:'Фото',1:'Карусель',2:'Reels',3:'Видео'},TC2={0:'#ff2d78',1:'#a78bfa',2:'#22d3ee',3:'#fbbf24'};
+  const numFmt=(c,px)=>Math.round(c.scales.y.getValueForPixel(px)).toLocaleString('ru-RU');
+  // динамика
+  const igG=buildChart(document.getElementById('igGrowth'),{
+    data:{labels:IGMONTH.map(m=>m.m),datasets:[
+      {type:'bar',label:'Постов',data:IGMONTH.map(m=>m.posts),backgroundColor:'rgba(167,139,250,.35)',borderColor:'#a78bfa',borderWidth:1,yAxisID:'y1',order:2},
+      {type:'line',label:'Средние лайки',data:IGMONTH.map(m=>m.al),borderColor:'#ff2d78',backgroundColor:'rgba(255,45,120,.1)',borderWidth:2.5,tension:.3,fill:true,pointRadius:2,yAxisID:'y',order:1}]},
+    plugins:[makeCrosshair(monthX,numFmt),ZOOM].filter(Boolean),
+    options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      scales:{y:{position:'left',grid:{color:gridC},title:{display:true,text:'Лайки'}},y1:{position:'right',grid:{display:false},title:{display:true,text:'Постов'}},x:{grid:{display:false},ticks:{maxRotation:60,minRotation:60,font:{size:10}}}},
+      plugins:{legend:{position:'top'},zoom:{zoom:{wheel:{enabled:true,speed:0.05},pinch:{enabled:true},drag:dragBox,mode:'x'},pan:{enabled:true,mode:'x'}}}}});
+  (function(){const b=document.getElementById('igzResetG');if(igG&&ZOOM){b.onclick=()=>{try{igG.resetZoom();}catch(e){}};}else{b.style.display='none';}})();
+  // scatter
+  const igpts=IGSERIES.split(';').map((r,i)=>{const[d,e,t,v]=r.split(',').map(Number);return{x:dayToDate(d).getTime(),y:Math.max(e,1),t,v,code:IGCODES[i]};});
+  const igS=buildChart(document.getElementById('igScatter'),{
+    type:'scatter',
+    data:{datasets:[{data:igpts,parsing:false,pointBackgroundColor:igpts.map(p=>TC2[p.t]),pointBorderColor:igpts.map(p=>TC2[p.t]),pointRadius:3,pointHoverRadius:6}]},
+    plugins:[makeCrosshair(dateX,numFmt),ZOOM].filter(Boolean),
+    options:{maintainAspectRatio:false,
+      scales:{x:{type:'linear',grid:{color:gridC},ticks:{maxRotation:0,autoSkip:true,maxTicksLimit:9,font:{size:10},callback:v=>new Date(v).toLocaleDateString('ru-RU',{month:'short',year:'2-digit'})}},y:{type:'logarithmic',grid:{color:gridC},title:{display:true,text:'Лайки+комм. (лог)'}}},
+      onClick:(e,els)=>{if(els.length){const p=igpts[els[0].index];if(p&&p.code)window.open('https://www.instagram.com/'+(p.t===2?'reel':'p')+'/'+p.code+'/','_blank');}},
+      onHover:(e,els)=>{if(e.native&&e.native.target)e.native.target.style.cursor=els.length?'pointer':'default';},
+      plugins:{legend:{display:false},zoom:{zoom:{wheel:{enabled:true,speed:0.05},pinch:{enabled:true},drag:dragBox,mode:'xy'},pan:{enabled:true,mode:'xy'}},
+        tooltip:{callbacks:{title:items=>fmtDate(new Date(items[0].raw.x)),label:c=>{const p=c.raw;const o=[`${TN2[p.t]} · ${p.y} вовл.`];if(p.v)o.push(p.v.toLocaleString('ru-RU')+' просмотров');o.push('клик — открыть в Instagram');return o;}}}}}});
+  (function(){const b=document.getElementById('igzReset');if(igS&&ZOOM){b.onclick=()=>{try{igS.resetZoom();}catch(e){}};}else{b.style.display='none';}})();
+  (function(){const box=document.getElementById('igScLegend');[0,1,2].forEach(t=>{const s=document.createElement('span');s.innerHTML=`<i class="dot" style="background:${TC2[t]}"></i>${TN2[t]}`;box.appendChild(s);});})();
+  // типы
+  const tk=['photo','carousel','reel'],tkn={photo:'Фото',carousel:'Карусель',reel:'Reels'},tkc={photo:'#ff2d78',carousel:'#a78bfa',reel:'#22d3ee'};
+  buildChart(document.getElementById('igTypeLikes'),{type:'bar',data:{labels:tk.map(k=>tkn[k]),datasets:[{data:tk.map(k=>IGTYPESTATS[k].al),backgroundColor:tk.map(k=>tkc[k])}]},
+    options:{maintainAspectRatio:false,indexAxis:'y',scales:{x:{grid:{color:gridC},title:{display:true,text:'Средние лайки'}},y:{grid:{display:false}}},plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>`Постов: ${IGTYPESTATS[tk[c.dataIndex]].n} · комм.: ${IGTYPESTATS[tk[c.dataIndex]].ac}`}}}}});
+  buildChart(document.getElementById('igTypeShare'),{type:'doughnut',data:{labels:tk.map(k=>tkn[k]),datasets:[{data:tk.map(k=>IGTYPES[k]),backgroundColor:tk.map(k=>tkc[k]),borderColor:'#13131d',borderWidth:2}]},
+    options:{maintainAspectRatio:false,cutout:'58%',plugins:{legend:{position:'right'},tooltip:{callbacks:{label:c=>`${c.label}: ${c.parsed} (${Math.round(c.parsed/146*100)}%)`}}}}});
+  // reels views
+  const rm=IGMONTH.filter(m=>m.av>0);
+  buildChart(document.getElementById('igReelViews'),{type:'line',data:{labels:rm.map(m=>m.m),datasets:[{label:'Ср. просмотры Reels',data:rm.map(m=>m.av),borderColor:'#22d3ee',backgroundColor:'rgba(34,211,238,.12)',borderWidth:2.5,tension:.3,fill:true,pointRadius:2}]},
+    options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC},ticks:{callback:v=>(v/1000)+'к'}},x:{grid:{display:false},ticks:{maxRotation:60,minRotation:60,font:{size:9}}}},plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.y.toLocaleString('ru-RU')+' просм.'}}}}});
+  const rb=document.getElementById('igReelBody');
+  IGREELS.forEach(p=>{const tr=document.createElement('tr');tr.style.cursor='pointer';tr.onclick=()=>window.open('https://www.instagram.com/reel/'+p.code+'/','_blank');
+    tr.innerHTML=`<td>${p.dt.split('-').reverse().join('.')}</td><td class="num"><a href="https://www.instagram.com/reel/${p.code}/" target="_blank">${p.v.toLocaleString('ru-RU')}</a></td><td class="num">${p.l}</td><td class="num">${p.c}</td>`;rb.appendChild(tr);});
+  // вовлечённость
+  buildChart(document.getElementById('igER'),{data:{labels:IGMONTH.map(m=>m.m),datasets:[
+      {type:'bar',label:'Ср. комментарии',data:IGMONTH.map(m=>m.ac),backgroundColor:'rgba(52,211,153,.35)',borderColor:'#34d399',borderWidth:1,yAxisID:'y1',order:2},
+      {type:'line',label:'Вовлечённость/пост',data:IGMONTH.map(m=>m.al+m.ac),borderColor:'#fbbf24',backgroundColor:'rgba(251,191,36,.1)',borderWidth:2.5,tension:.3,pointRadius:2,yAxisID:'y',order:1}]},
+    options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},scales:{y:{position:'left',grid:{color:gridC},title:{display:true,text:'Лайки+комм.'}},y1:{position:'right',grid:{display:false},title:{display:true,text:'Комментарии'}},x:{grid:{display:false},ticks:{maxRotation:60,minRotation:60,font:{size:10}}}},plugins:{legend:{position:'top'}}}});
+  // день недели
+  const wd=Array.from({length:7},()=>({s:0,n:0}));
+  igpts.forEach(p=>{const dow=(new Date(p.x).getUTCDay()+6)%7;wd[dow].s+=p.y;wd[dow].n++;});
+  const wdAvg=wd.map(x=>x.n?Math.round(x.s/x.n):0);
+  const wdMax=Math.max(...wdAvg);
+  buildChart(document.getElementById('igWeekday'),{type:'bar',
+    data:{labels:['Пн','Вт','Ср','Чт','Пт','Сб','Вс'],datasets:[{data:wdAvg,backgroundColor:wdAvg.map(v=>v===wdMax?'#ff2d78':'#22d3ee')}]},
+    options:{maintainAspectRatio:false,scales:{y:{grid:{color:gridC},title:{display:true,text:'Ср. вовлечённость'}},x:{grid:{display:false}}},plugins:{legend:{display:false},tooltip:{callbacks:{afterLabel:c=>`Постов: ${wd[c.dataIndex].n}`}}}}});
+  // heatmap
+  buildHeat('ig',IGHEAT,IGHEATAVG);
+  // топ
+  const tb=document.getElementById('igTopBody'),tcm={photo:'t-photo',carousel:'t-artist',reel:'t-media',video:'t-repost'},tnm={photo:'фото',carousel:'карусель',reel:'reels',video:'видео'};
+  IGTOP.forEach(p=>{const tr=document.createElement('tr');tr.style.cursor='pointer';const u=p.t==='reel'?'reel':'p';tr.onclick=()=>window.open('https://www.instagram.com/'+u+'/'+p.code+'/','_blank');
+    tr.innerHTML=`<td>${p.dt.split('-').reverse().join('.')}</td><td><span class="tag ${tcm[p.t]}">${tnm[p.t]}</span></td><td class="num">${p.l.toLocaleString('ru-RU')}</td><td class="num">${p.c}</td><td class="num">${p.v?p.v.toLocaleString('ru-RU'):'—'}</td><td style="color:#c8c8dc">${p.s}…</td>`;tb.appendChild(tr);});
+}
+
+// ================= ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК =================
+document.querySelectorAll('.tabbtn').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabbtn').forEach(x=>x.classList.remove('active'));
+  document.querySelectorAll('.tabpanel').forEach(x=>x.classList.remove('active'));
+  b.classList.add('active');
+  const t=document.getElementById('tab-'+b.dataset.tab); if(t)t.classList.add('active');
+  if(b.dataset.tab==='parties')buildParties();
+  if(b.dataset.tab==='ig')buildInstagram();
+  window.scrollTo(0,0);
+}));
+</script>
+</body>
+</html>
